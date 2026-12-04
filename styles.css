@@ -8,10 +8,9 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { width: min(840px, 100%); margin: auto; padding: 20px clamp(12px, 3vw, 24px); }
+main { width: min(840px, 100%); margin: auto; padding: 0 clamp(12px, 3vw, 24px) 20px; }
 main:has(.projects) { margin-inline: 0; padding-inline-start: 12px; }
-.toolbar, .actions, .section-heading { display: flex; align-items: center; gap: 10px; }
-.toolbar { justify-content: flex-end; margin-bottom: 12px; }
+.actions, .section-heading { display: flex; align-items: center; gap: 10px; }
 h2 { margin: 0; }
 input, button, textarea { font: inherit; }
 input, textarea { color: inherit; }

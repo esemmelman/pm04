@@ -247,11 +247,6 @@ function render() {
   }
 }
 
-function setStatus(text, badge) {
-  $("status").textContent = text;
-  $("sync").textContent = badge;
-}
-
 async function request(credentials, method = "GET", body) {
   return fetch(dataUrl, {
     method, cache: "no-store",
@@ -265,7 +260,7 @@ async function sync(credentials = token) {
   syncing = true;
   $("connect-button").disabled = true;
   $("disconnect").disabled = true;
-  setStatus("Syncing…", "Syncing…");
+  $("status").textContent = "Syncing…";
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       const response = await request(credentials);
@@ -296,13 +291,13 @@ async function sync(credentials = token) {
         if (!needsRender) render();
       }
       persist();
-      setStatus("Connected", "Synced");
+      $("status").textContent = "Connected";
       if (pending.length && credentials === token) syncTimer = setTimeout(sync, 750);
       return true;
     }
     throw new Error("GitHub could not save the changes. Sync will retry.");
   } catch (error) {
-    setStatus(error.message, "Sync issue");
+    $("status").textContent = error.message;
     return false;
   } finally {
     syncing = false;
@@ -311,11 +306,16 @@ async function sync(credentials = token) {
   }
 }
 
-$("sync").onclick = () => {
-  $("disconnect").disabled = syncing || !token;
-  $("settings").showModal();
-  if (token) sync();
-};
+function navigate() {
+  render();
+  if (location.hash === "#sync") {
+    $("disconnect").disabled = syncing || !token;
+    if (!$("settings").open) $("settings").showModal();
+    if (token) sync();
+  } else if ($("settings").open) {
+    $("settings").close();
+  }
+}
 $("connect").onsubmit = async (event) => {
   event.preventDefault();
   const credentials = $("token").value.trim();
@@ -331,11 +331,14 @@ $("connect").onsubmit = async (event) => {
 $("disconnect").onclick = () => {
   token = "";
   localStorage.removeItem(tokenKey);
-  setStatus("Disconnected", "Sync");
+  $("status").textContent = "Disconnected";
   $("disconnect").disabled = true;
 };
 $("close").onclick = () => $("settings").close();
-window.addEventListener("hashchange", render);
+$("settings").addEventListener("close", () => {
+  if (location.hash === "#sync") history.replaceState(null, "", location.pathname + location.search);
+});
+window.addEventListener("hashchange", navigate);
 window.addEventListener("focus", () => sync());
 window.addEventListener("online", () => sync());
 document.addEventListener("focusout", () => {
@@ -353,6 +356,6 @@ setInterval(() => {
     render();
   }
 }, 30000);
-render();
-setStatus("Connect this device", "Sync");
-if (token) sync();
+$("status").textContent = "Connect this device";
+navigate();
+if (token && location.hash !== "#sync") sync();
