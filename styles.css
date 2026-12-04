@@ -14,7 +14,7 @@ main:has(.projects) { width: min(460px, 100%); margin-inline: 0; padding-inline-
 h2 { margin: 0; }
 input, button, textarea { font: inherit; }
 input, textarea { color: inherit; }
-.project-title, .task-title { border: 1px solid transparent; background: transparent; width: 100%; padding: 4px 6px; color: inherit; font-weight: inherit; }
+.detail-title { border: 1px solid transparent; background: transparent; width: 100%; padding: 4px 6px; color: inherit; font-weight: inherit; }
 input::placeholder, textarea::placeholder { color: #52675f; opacity: 1; }
 :focus-visible { outline: 2px solid #367d66; outline-offset: 2px; }
 button { color: white; cursor: pointer; background: var(--accent); border: 1px solid var(--accent); padding: 8px 13px; border-radius: 7px; font-weight: 600; }
@@ -72,7 +72,7 @@ button:disabled { opacity: .55; cursor: wait; }
   border-bottom: 0;
 }
 .project-head h2 { grid-area: 1 / 2; min-width: 0; }
-.project-title { display: block; height: 30px; font-size: .9rem; padding: 1px 4px; text-align: center; }
+.project-title { display: block; height: 30px; line-height: 30px; font-size: .9rem; color: inherit; text-align: center; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-head:has(.gantt-button) .project-title { padding-inline: 28px; }
 .gantt-button {
   grid-area: 1 / 1;
@@ -85,7 +85,8 @@ button:disabled { opacity: .55; cursor: wait; }
   font-size: .7rem;
 }
 .gantt-button:last-child { grid-column: 3; justify-self: end; }
-.project-title::placeholder { color: #e2eee6; }
+.project-title.untitled { color: #e2eee6; }
+.project-title:hover { text-decoration: underline; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { padding: 1px 4px; border: 1px solid #dce1de; border-inline-color: #929d97; text-align: center; }

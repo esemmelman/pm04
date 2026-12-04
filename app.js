@@ -38,7 +38,8 @@ function blankProject() {
 }
 
 function isBlankProject(project) {
-  return !project.title.trim() && !Object.keys(project.tasks).length;
+  return !project.title.trim() && !project.description?.trim() &&
+    ![project.tasks, project.notes, project.urls].some((entries) => entries && Object.keys(entries).length);
 }
 
 function projectEntries(target) {
@@ -58,17 +59,20 @@ function apply(target, { path, value, move }) {
     moveTask(target, move);
     return;
   }
-  if (path.at(-3) === "urls" && path.length === 7) {
+  if (path.at(-3) === "urls" && (path.length === 5 || path.length === 7)) {
     const urls = path.slice(0, -2).reduce((node, key) => node?.[key], target);
     const id = path.at(-2);
     if (typeof urls?.[id] === "string") urls[id] = { address: urls[id], name: "" };
   }
-  const [root, projectId] = path;
-  const startsProject = path[2] === "title" || (path[2] === "tasks" && path.length === 4);
+  const [root, projectId, field] = path;
+  const startsProject = field === "title" || field === "description" ||
+    (path.length === 4 && ["tasks", "notes", "urls"].includes(field));
   if (root === "projects" && startsProject && value !== null && /^project-\d+$/.test(projectId) &&
     !Object.hasOwn(target.projects, projectId)) {
     target.projects[projectId] = blankProject();
   }
+  const project = root === "projects" && target.projects[projectId];
+  if (project && value !== null && (field === "notes" || field === "urls")) project[field] ||= {};
   const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
   if (!parent) return;
   if (value === null) delete parent[path.at(-1)];
@@ -211,9 +215,11 @@ function dateCell(value, caption, onChange, onKeydown) {
 function projectCard(id, project) {
   const path = ["projects", id];
   const tasks = orderedTasks(project);
-  const title = label(editor("input", project.title, [...path, "title"], {
-    className: "project-title", placeholder: "Project title", maxLength: 100
-  }), "Project title");
+  const title = node("a", {
+    className: project.title ? "project-title" : "project-title untitled",
+    href: "#project/" + id,
+    title: project.title || "Name this project"
+  }, project.title || "Project name");
   const heading = node("div", { className: "project-head" },
     button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"),
     node("h2", {}, title),
@@ -382,7 +388,7 @@ function noteField(id, value, path, caption) {
   };
 }
 
-function entries(task, path, field, singular, title) {
+function entries(item, path, field, singular, title) {
   const isUrl = field === "urls";
   const section = node("section", {}, node("div", { className: "section-heading" },
     node("h3", {}, title),
@@ -393,7 +399,7 @@ function entries(task, path, field, singular, title) {
       document.getElementById(id)?.focus();
     })
   ));
-  Object.entries(task[field]).forEach(([id, value], index) => {
+  Object.entries(item[field] || {}).forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
     const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
     const note = !isUrl && noteField(id, value, entryPath, "Note " + (index + 1));
@@ -432,27 +438,35 @@ function entries(task, path, field, singular, title) {
   return section;
 }
 
-function detail(task, path) {
-  const name = label(editor("input", task.name, [...path, "name"], {
-    className: "task-title", placeholder: "Task name", maxLength: 180,
-    oninput: null,
+function detail(item, path) {
+  const project = path.length === 2;
+  const field = project ? "title" : "name";
+  const namePath = [...path, field];
+  const caption = project ? "Project name" : "Task name";
+  const name = label(editor("input", item[field], namePath, {
+    className: "detail-title", placeholder: caption, maxLength: project ? 100 : 180,
+    ...(!project && { oninput: null }),
     onchange(event) {
       const input = event.currentTarget;
-      input.value = input.value.trim() || task.name;
-      edit([...path, "name"], input.value);
+      const trimmed = input.value.trim() || (project ? "" : item.name);
+      if (!project || trimmed !== input.value) edit(namePath, trimmed);
+      input.value = trimmed;
     }
-  }), "Task name");
-  const description = editor("textarea", task.description, [...path, "description"], { rows: 2 });
-  return node("article", { className: "detail" },
+  }), caption);
+  const description = editor("textarea", item.description || "", [...path, "description"], { rows: 2 });
+  const page = node("article", { className: "detail" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, name),
     node("label", {}, "Description", description),
-    entries(task, path, "notes", "note", "Notes"),
-    entries(task, path, "urls", "URL", "URLs"),
-    button("Delete task", () => {
-      if (confirm("Delete this task?")) { edit(path, null); location.hash = ""; }
-    }, "secondary danger")
+    entries(item, path, "notes", "note", "Notes"),
+    entries(item, path, "urls", "URL", "URLs")
   );
+  if (!project) {
+    page.append(button("Delete task", () => {
+      if (confirm("Delete this task?")) { edit(path, null); location.hash = ""; }
+    }, "secondary danger"));
+  }
+  return page;
 }
 
 function gantt(projects, all) {
@@ -526,18 +540,6 @@ function projectBoard(projects) {
   };
   strip.addEventListener("scroll", updatePage, { passive: true });
   nav.firstElementChild.setAttribute("aria-current", "true");
-  strip.addEventListener("input", (event) => {
-    if (!event.target.matches(".project-title")) return;
-    const next = projectEntries(workspace);
-    const index = Array.from(strip.children).indexOf(event.target.closest(".project"));
-    label(nav.children[index], event.target.value.trim() || "Project " + (index + 1));
-    next.slice(strip.childElementCount).forEach((entry) => appendProject(entry, strip.childElementCount));
-    while (strip.childElementCount > next.length) {
-      strip.lastElementChild.remove();
-      nav.lastElementChild.remove();
-    }
-    updatePage();
-  });
   return node("div", { className: "project-board" }, strip, nav);
 }
 
@@ -550,9 +552,12 @@ function render() {
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
   const projects = projectEntries(workspace);
   const chartProject = projects.find(([id]) => id === taskId);
+  const editableProject = route === "project" && projects.find(([id]) => id === projectId);
   let view;
   if (route === "task" && task) {
     view = detail(task, ["projects", projectId, "tasks", taskId]);
+  } else if (editableProject) {
+    view = detail(editableProject[1], ["projects", projectId]);
   } else if (route === "gantt" && projectId === "all") {
     view = gantt(projects.filter(([, item]) => !isBlankProject(item)), true);
   } else if (route === "gantt" && projectId === "project" && chartProject) {
