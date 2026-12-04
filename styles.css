@@ -186,8 +186,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 .gantt-view a { color: var(--accent); }
 .gantt-scroll {
   --gantt-grid-line: #929d97;
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
   max-height: calc(100dvh - 100px);
   overflow: auto;
   overflow-anchor: none;
@@ -222,6 +221,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 }
 .gantt-date[data-gantt-date-drop] { box-shadow: inset 0 0 0 2px var(--accent); }
 .gantt-days-left { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gantt-project-gap { flex-shrink: 0; margin-inline-start: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 .gantt-drag-days:not([hidden]) {
   position: fixed;
   z-index: 10;

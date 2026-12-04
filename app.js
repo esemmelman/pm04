@@ -37,7 +37,7 @@ let lastSyncAttempt = 0;
 let needsRender = false;
 let draggedTask;
 let projectScroll = 0;
-let ganttMinimumDays = 0;
+let ganttViewportWidth = 0;
 const taskDrafts = new Map();
 
 function blankProject() {
@@ -779,13 +779,30 @@ function enableGanttDrag(track, bar, { axis, task, changeDue, projectId, countdo
   }
 }
 
-function ganttDaysThatFit() {
+function ganttDaysThatFit(taskWidth) {
   const layout = getComputedStyle(document.documentElement);
-  const taskWidth = parseFloat(layout.getPropertyValue("--gantt-task-width"));
   const dayWidth = parseFloat(layout.getPropertyValue("--gantt-day-width"));
   const padding = parseFloat(layout.getPropertyValue("--gantt-side-padding"));
   const available = document.documentElement.clientWidth - 2 * padding - taskWidth - 2;
   return Math.max(7, Math.floor(available / dayWidth));
+}
+
+function ganttTaskWidth(timeline) {
+  let widest = 64;
+  for (const cell of timeline.querySelectorAll(".gantt-task")) {
+    const style = getComputedStyle(cell);
+    const [name, ...counts] = cell.children;
+    const countWidth = counts.reduce((width, count) => width + count.getBoundingClientRect().width, 0);
+    const inset = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) +
+      parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+    const total = name.scrollWidth + countWidth + inset + counts.length * parseFloat(style.columnGap);
+    widest = Math.max(widest, Math.ceil(total) + 1);
+  }
+  const layout = getComputedStyle(document.documentElement);
+  const dayWidth = parseFloat(layout.getPropertyValue("--gantt-day-width"));
+  const padding = parseFloat(layout.getPropertyValue("--gantt-side-padding"));
+  const limit = Math.max(64, document.documentElement.clientWidth - 2 * padding - 3 * dayWidth - 2);
+  return Math.min(widest, limit);
 }
 
 function enableGanttTaskDrag(timeline, rows, { all, axis, countdown }) {
@@ -958,8 +975,7 @@ function gantt(projects, all) {
       preview.hidden = true;
     }
   };
-  ganttMinimumDays = ganttDaysThatFit();
-  const days = Math.max(ganttMinimumDays, (last - first) / day + 1);
+  const scheduledDays = (last - first) / day + 1;
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
@@ -970,7 +986,7 @@ function gantt(projects, all) {
   const timeline = node("div", { className: "gantt-timeline" },
     node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
   const axis = {
-    first, days, headers: [],
+    first, days: scheduledDays, headers: [],
     dateAt(index) {
       return this.first + index * day;
     },
@@ -1024,7 +1040,6 @@ function gantt(projects, all) {
     timeline.style.setProperty("--weekend-phase", (new Date(axis.first).getUTCDay() + 1) % 7);
     ticks.replaceChildren(cells);
   }
-  drawDates();
   if (!tasks.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
   const dragRows = new Map();
   for (const { id, taskId, task, projectName, dueDay } of tasks) {
@@ -1060,13 +1075,29 @@ function gantt(projects, all) {
     const taskLabel = node("div", { className: "gantt-task" },
       node("span", { className: "gantt-task-name", title: task.name + projectText }, name, projectText),
       node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
+    if (Number.isFinite(dueDay)) {
+      const gap = (latestByProject.get(id) - dueDay) / day;
+      taskLabel.append(label(node("span", {
+        className: "gantt-project-gap", role: "img",
+        title: "Days from this task's due date to the project's latest due date"
+      }, String(gap)), "Project due-date gap: " + gap + " days"));
+    }
     const row = node("div", { className: "gantt-row" }, taskLabel, cell);
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
   }
   enableGanttTaskDrag(timeline, dragRows, { all, axis, countdown });
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
-  return chart;
+  return {
+    chart,
+    fit() {
+      ganttViewportWidth = document.documentElement.clientWidth;
+      const width = ganttTaskWidth(timeline);
+      timeline.style.setProperty("--gantt-task-width", width + "px");
+      axis.days = Math.max(ganttDaysThatFit(width), scheduledDays);
+      drawDates();
+    }
+  };
 }
 
 function projectBoard(projects) {
@@ -1191,18 +1222,20 @@ function render() {
   const chartProject = projects.find(([id]) => id === taskId);
   const editableProject = route === "project" && projects.find(([id]) => id === projectId);
   let view;
+  let fitGantt;
   if (route === "task" && task) {
     view = detail(task, ["projects", projectId, "tasks", taskId]);
   } else if (editableProject) {
     view = detail(editableProject[1], ["projects", projectId]);
   } else if (route === "gantt" && projectId === "all") {
-    view = gantt(projects.filter(([, item]) => !isBlankProject(item)), true);
+    ({ chart: view, fit: fitGantt } = gantt(projects.filter(([, item]) => !isBlankProject(item)), true));
   } else if (route === "gantt" && projectId === "project" && chartProject) {
-    view = gantt([chartProject], false);
+    ({ chart: view, fit: fitGantt } = gantt([chartProject], false));
   } else {
     view = projectBoard(projects);
   }
   $("view").replaceChildren(view);
+  fitGantt?.();
   const strip = view.querySelector(".projects");
   if (strip) strip.scrollLeft = projectScroll;
   const chart = view.querySelector(".gantt-scroll");
@@ -1394,7 +1427,9 @@ $("settings").addEventListener("close", () => {
 });
 window.addEventListener("hashchange", navigate);
 window.addEventListener("resize", () => {
-  if ($("view").querySelector(".gantt-view") && ganttDaysThatFit() !== ganttMinimumDays) render();
+  if (!$("view").querySelector(".gantt-view") || document.documentElement.clientWidth === ganttViewportWidth) return;
+  if ($("view").querySelector("[data-gantt-dragging], [data-gantt-row-dragging]")) needsRender = true;
+  else render();
 });
 window.addEventListener("focus", () => sync());
 window.addEventListener("online", () => sync());
