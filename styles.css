@@ -235,14 +235,19 @@ dialog .actions { margin-top: 14px; flex-wrap: wrap; }
   left: calc(var(--task-offset) * var(--gantt-day-width));
   width: calc(var(--task-duration) * var(--gantt-day-width));
   background: #b7474f;
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .gantt-bar.done { background: #81c694; }
+.gantt-track[data-gantt-dragging] .gantt-bar { filter: saturate(1.3); box-shadow: inset -2px 0 #382b29; }
 .gantt-due {
   position: absolute;
   z-index: 1;
   inset-block: 0;
   left: calc(var(--due-offset) * var(--gantt-day-width));
   width: var(--gantt-day-width);
+  pointer-events: none;
 }
 .gantt-due:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .gantt-due input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

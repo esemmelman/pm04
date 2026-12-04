@@ -198,7 +198,7 @@ function enableTouchDrag(surface, { canStart = () => true, arm, move, finish }) 
     touch = { x, y, identifier, armed: false };
     touch.timer = setTimeout(() => {
       touch.armed = true;
-      arm();
+      arm(touch);
     }, 325);
   }, { passive: true });
   surface.addEventListener("touchmove", (event) => {
@@ -631,6 +631,103 @@ function detail(item, path) {
   return page;
 }
 
+function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
+  const day = 86400000;
+  const scheduledStart = Date.parse(task.start);
+  const originalOffset = bar.style.getPropertyValue("--task-offset");
+  const originalDuration = bar.style.getPropertyValue("--task-duration");
+  let press;
+  let drag;
+  let ignoreClickUntil = 0;
+
+  function begin(x) {
+    drag = { x, scroller: track.closest(".gantt-scroll") };
+    track.dataset.ganttDragging = "";
+  }
+
+  function preview(x) {
+    const bounds = track.getBoundingClientRect();
+    const width = bounds.width / days;
+    const visible = drag.scroller.getBoundingClientRect();
+    const frozenWidth = track.previousElementSibling.getBoundingClientRect().width;
+    const position = Math.min(visible.right - 1, Math.max(visible.left + frozenWidth, x));
+    const offset = Math.max(0, Math.min(days - 1, Math.floor((position - bounds.left) / width)));
+    const startOffset = Number.isFinite(scheduledStart) ? Math.min((scheduledStart - first) / day, offset) : offset;
+    drag.offset = offset;
+    bar.style.setProperty("--task-offset", startOffset);
+    bar.style.setProperty("--task-duration", offset - startOffset + 1);
+  }
+
+  function edgeScroll() {
+    const { left, right } = drag.scroller.getBoundingClientRect();
+    const labelWidth = track.previousElementSibling.getBoundingClientRect().width;
+    const direction = drag.x >= right - 22 ? 1 : drag.x <= left + labelWidth + 22 ? -1 : 0;
+    if (direction) {
+      const before = drag.scroller.scrollLeft;
+      drag.scroller.scrollLeft += direction * 8;
+      if (drag.scroller.scrollLeft !== before) preview(drag.x);
+    }
+    drag.frame = requestAnimationFrame(edgeScroll);
+  }
+
+  function move(x) {
+    drag.x = x;
+    preview(x);
+    if (!drag.frame) drag.frame = requestAnimationFrame(edgeScroll);
+  }
+
+  function finish(drop) {
+    if (!drag) return;
+    const { offset, frame } = drag;
+    drag = undefined;
+    cancelAnimationFrame(frame);
+    delete track.dataset.ganttDragging;
+    ignoreClickUntil = performance.now() + 350;
+    const due = drop && offset !== undefined ? new Date(first + offset * day).toISOString().slice(0, 10) : task.due;
+    if (due !== task.due) {
+      setTimeout(() => changeDue(due), 0);
+    } else {
+      bar.style.setProperty("--task-offset", originalOffset);
+      bar.style.setProperty("--task-duration", originalDuration);
+      if (needsRender) render();
+    }
+  }
+
+  track.addEventListener("click", (event) => {
+    if (performance.now() >= ignoreClickUntil) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  bar.onpointerdown = (event) => {
+    if (event.button !== 0 || event.pointerType === "touch") return;
+    press = { x: event.clientX, id: event.pointerId };
+    bar.setPointerCapture(event.pointerId);
+  };
+  bar.onpointermove = (event) => {
+    if (press?.id !== event.pointerId) return;
+    if (!drag && Math.abs(event.clientX - press.x) < 5) return;
+    if (!drag) begin(press.x);
+    move(event.clientX);
+  };
+  bar.onpointerup = (event) => {
+    if (press?.id !== event.pointerId) return;
+    press = undefined;
+    finish(true);
+  };
+  bar.onlostpointercapture = (event) => {
+    if (press?.id !== event.pointerId) return;
+    press = undefined;
+    finish(false);
+  };
+  if (touchLayout.matches) {
+    enableTouchDrag(bar, {
+      arm: ({ x }) => begin(x),
+      move: ({ clientX }) => move(clientX),
+      finish
+    });
+  }
+}
+
 function gantt(projects, all) {
   const day = 86400000;
   const groups = projects.map(([id, project]) => ({
@@ -646,8 +743,8 @@ function gantt(projects, all) {
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + groups[0].title));
   const dated = groups.flatMap((group) => group.rows).filter((row) => Number.isFinite(row.end));
-  const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) : Date.parse(today());
-  const last = dated.reduce((max, row) => Math.max(max, row.end), first);
+  const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) - 3 * day : Date.parse(today());
+  const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.end), first) + 7 * day : first;
   const days = Math.max(7, (last - first) / day + 1);
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
@@ -686,6 +783,10 @@ function gantt(projects, all) {
     if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
     for (const { id, taskId, task, start, end } of group.rows) {
       const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
+      const changeDue = (value) => {
+        edit(["projects", id, "tasks", taskId, "due"], value);
+        render();
+      };
       if (Number.isFinite(end)) {
         const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
         const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
@@ -693,13 +794,11 @@ function gantt(projects, all) {
         bar.style.setProperty("--task-offset", (start - first) / day);
         bar.style.setProperty("--task-duration", (end - start) / day + 1);
         cell.append(bar);
+        enableGanttDrag(cell, bar, { first, days, task, changeDue });
       } else {
         cell.append(node("span", { className: "gantt-empty" }, "No dates"));
       }
-      const due = calendarInput(task.due || "", "Due date for " + task.name, (value) => {
-        edit(["projects", id, "tasks", taskId, "due"], value);
-        render();
-      });
+      const due = calendarInput(task.due || "", "Due date for " + task.name, changeDue);
       const dueCell = node("div", { className: "gantt-due" }, due);
       dueCell.style.setProperty("--due-offset", task.due ? (Date.parse(task.due) - first) / day : 0);
       cell.append(dueCell);
@@ -872,7 +971,7 @@ function editingView(element) {
 
 function refreshWorkspaceView() {
   const active = document.activeElement;
-  if ($("view").querySelector("[data-project-dragging], [data-task-dragging]")) {
+  if ($("view").querySelector("[data-project-dragging], [data-task-dragging], [data-gantt-dragging]")) {
     needsRender = true;
   } else if (active.matches(".new-task")) {
     const { id, selectionStart, selectionEnd } = active;
