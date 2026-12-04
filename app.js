@@ -463,8 +463,10 @@ async function sync(credentials = token) {
       const bytes = Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0));
       const remote = JSON.parse(new TextDecoder().decode(bytes));
       const batch = pending.slice();
-      for (const operation of batch) apply(remote, operation);
-      if (batch.length) {
+      const recovered = new Set(remote.recoveredChanges || []);
+      const changes = batch.filter((operation) => !recovered.has(operation.recoveryId));
+      for (const operation of changes) apply(remote, operation);
+      if (changes.length) {
         const encoded = new TextEncoder().encode(JSON.stringify(remote, null, 2));
         const chunks = [];
         for (let offset = 0; offset < encoded.length; offset += 8192) {
@@ -512,6 +514,8 @@ function navigate() {
   }
 }
 $("export-pending").onclick = () => {
+  for (const operation of pending) operation.recoveryId ||= crypto.randomUUID();
+  persist();
   const file = new Blob([JSON.stringify(pending)], { type: "application/json" });
   const url = URL.createObjectURL(file);
   node("a", { href: url, download: "pm04-unsynced-changes.json" }).click();
