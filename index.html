@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Project Manager</title>
-  <link rel="stylesheet" href="./styles.css?v=2">
-  <script type="module" src="./app.js?v=2"></script>
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <script defer src="./vendor/supabase.js"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
   <main>
@@ -14,14 +15,18 @@
   </main>
   <dialog id="settings">
     <form id="connect">
-      <h2>GitHub sync</h2>
+      <h2>Project sync</h2>
       <p id="status" role="status"></p>
-      <p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> for <strong>pm04-data</strong> with <strong>Contents: Read and write</strong>. Connect on each device.</p>
-      <label for="token">GitHub token</label>
-      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      <div id="credentials">
+        <p>Use the same account as PM03 on each device.</p>
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+      </div>
       <div class="actions">
-        <button type="submit" id="connect-button">Connect</button>
-        <button type="button" id="disconnect" class="secondary">Disconnect</button>
+        <button type="submit" id="connect-button">Sign in</button>
+        <button type="button" id="disconnect" class="secondary" hidden>Sign out</button>
         <button type="button" id="export-pending" class="secondary" hidden>Export unsynced changes</button>
         <button type="button" id="close" class="secondary">Close</button>
       </div>

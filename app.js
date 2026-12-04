@@ -1,6 +1,10 @@
-const dataUrl = "https://api.github.com/repos/esemmelman/pm04-data/contents/projects.json";
+// Supabase browser SDK 2.119.0, vendored with its MIT license.
+const cloud = window.supabase.createClient(
+  "https://fgomaujsdblpzxhnnqrg.supabase.co",
+  "sb_publishable_JOUqLZDnfGu_yCa6k6FVDQ_AYwpr72i",
+  { auth: { storageKey: "pm04.supabase.session" } }
+);
 const cacheKey = "pm04.workspace";
-const tokenKey = "pm04.token";
 const $ = (id) => document.getElementById(id);
 const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
 let workspace = saved?.workspace || {
@@ -18,7 +22,7 @@ let workspace = saved?.workspace || {
   }
 };
 let pending = saved?.pending || [];
-let token = localStorage.getItem(tokenKey) || "";
+let userId = null;
 let syncing = false;
 let syncTimer;
 let needsRender = false;
@@ -55,7 +59,7 @@ function saveOperation(...operations) {
   pending.push(...operations);
   persist();
   clearTimeout(syncTimer);
-  if (token) syncTimer = setTimeout(sync, 750);
+  if (userId) syncTimer = setTimeout(sync, 750);
 }
 
 function node(tag, properties = {}, ...children) {
@@ -359,22 +363,19 @@ function gantt(projects, all) {
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + groups[0].title));
   const dated = groups.flatMap((group) => group.rows).filter((row) => Number.isFinite(row.end));
-  const first = dated.reduce((min, row) => Math.min(min, row.start), Infinity);
-  const last = dated.reduce((max, row) => Math.max(max, row.end), -Infinity);
-  const span = Math.max(7, (last - first) / day + 1);
-  const step = Math.ceil(span / 7);
-  const range = step * 7 * day;
+  const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) : Date.parse(today());
+  const last = dated.reduce((max, row) => Math.max(max, row.end), first);
+  const days = Math.max(7, (last - first) / day + 1);
   const ticks = node("div", { className: "gantt-ticks" });
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
     const parts = dateFormat.formatToParts(date);
     return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
   };
-  if (dated.length) {
-    for (let index = 0; index < 7; index++) ticks.append(node("span", {}, formattedDate(first + index * step * day)));
-  }
+  for (let index = 0; index < days; index++) ticks.append(node("span", {}, formattedDate(first + index * day)));
   const timeline = node("div", { className: "gantt-timeline" },
     node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
+  timeline.style.setProperty("--gantt-days", days);
   for (const group of groups) {
     if (all) timeline.append(node("h3", {}, group.title));
     if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
@@ -384,9 +385,9 @@ function gantt(projects, all) {
         const milestone = start === end;
         const summary = milestone ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
         const bar = node("span", { className: "gantt-bar" + (task.complete ? " done" : "") + (milestone ? " milestone" : ""), title: summary });
-        const offset = milestone ? (Math.floor((start - first) / (step * day)) + 0.5) / 7 : (start - first) / range;
+        const offset = ((start - first) / day + (milestone ? 0.5 : 0)) / days;
         bar.style.left = (offset * 100) + "%";
-        if (!milestone) bar.style.width = ((end - start + day) / range * 100) + "%";
+        if (!milestone) bar.style.width = (((end - start) / day + 1) / days * 100) + "%";
         bar.setAttribute("role", "img");
         bar.setAttribute("aria-label", summary);
         cell.append(bar);
@@ -441,42 +442,37 @@ function render() {
   if (strip) strip.scrollLeft = projectScroll;
 }
 
-async function request(credentials, method = "GET", body) {
-  return fetch(dataUrl, {
-    method, cache: "no-store",
-    headers: { Authorization: "Bearer " + credentials, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
-    body: body && JSON.stringify(body)
-  });
+function showSyncControls() {
+  $("credentials").hidden = Boolean(userId);
+  $("connect-button").hidden = Boolean(userId);
+  $("disconnect").hidden = !userId;
+  $("disconnect").disabled = syncing;
+  $("export-pending").hidden = !pending.length;
 }
 
-async function sync(credentials = token) {
-  if (syncing || !credentials) return false;
+async function sync() {
+  if (syncing || !userId) return false;
+  const owner = userId;
   syncing = true;
-  $("connect-button").disabled = true;
-  $("disconnect").disabled = true;
+  showSyncControls();
   $("status").textContent = "Syncing…";
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await request(credentials);
-      if (!response.ok) throw new Error("GitHub returned " + response.status + ". Check the token and repository access.");
-      const file = await response.json();
-      const bytes = Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0));
-      const remote = JSON.parse(new TextDecoder().decode(bytes));
+      const { data: row, error } = await cloud.from("pm04_workspaces")
+        .select("content,revision").eq("user_id", owner).maybeSingle();
+      if (error) throw error;
+      if (!row) throw new Error("This account has no pm04 workspace. Sign in with your PM03 account.");
+      const remote = row.content;
       const batch = pending.slice();
       const recovered = new Set(remote.recoveredChanges || []);
       const changes = batch.filter((operation) => !recovered.has(operation.recoveryId));
       for (const operation of changes) apply(remote, operation);
       if (changes.length) {
-        const encoded = new TextEncoder().encode(JSON.stringify(remote, null, 2));
-        const chunks = [];
-        for (let offset = 0; offset < encoded.length; offset += 8192) {
-          chunks.push(String.fromCharCode(...encoded.subarray(offset, offset + 8192)));
-        }
-        const result = await request(credentials, "PUT", {
-          message: "Sync project changes", content: btoa(chunks.join("")), sha: file.sha
-        });
-        if (result.status === 409 || result.status === 422) continue;
-        if (!result.ok) throw new Error("GitHub returned " + result.status + ". Check the token has write access.");
+        const { data: savedRow, error: updateError } = await cloud.from("pm04_workspaces")
+          .update({ content: remote, revision: row.revision + 1 })
+          .eq("user_id", owner).eq("revision", row.revision).select("revision").maybeSingle();
+        if (updateError) throw updateError;
+        if (!savedRow) continue;
       }
       pending.splice(0, batch.length);
       for (const operation of pending) apply(remote, operation);
@@ -488,27 +484,25 @@ async function sync(credentials = token) {
       }
       persist();
       $("status").textContent = "Connected";
-      if (pending.length && credentials === token) syncTimer = setTimeout(sync, 750);
+      if (pending.length) syncTimer = setTimeout(sync, 750);
       return true;
     }
-    throw new Error("GitHub could not save the changes. Sync will retry.");
+    throw new Error("The workspace changed during sync. Sync will retry.");
   } catch (error) {
     $("status").textContent = error.message;
     return false;
   } finally {
     syncing = false;
-    $("connect-button").disabled = false;
-    $("disconnect").disabled = !token;
+    showSyncControls();
   }
 }
 
 function navigate() {
   render();
   if (location.hash === "#sync") {
-    $("export-pending").hidden = !pending.length;
-    $("disconnect").disabled = syncing || !token;
+    showSyncControls();
     if (!$("settings").open) $("settings").showModal();
-    if (token) sync();
+    if (userId) sync();
   } else if ($("settings").open) {
     $("settings").close();
   }
@@ -523,21 +517,32 @@ $("export-pending").onclick = () => {
 };
 $("connect").onsubmit = async (event) => {
   event.preventDefault();
-  const credentials = $("token").value.trim();
-  if (await sync(credentials)) {
-    token = credentials;
-    localStorage.setItem(tokenKey, token);
-    $("token").value = "";
-    $("disconnect").disabled = false;
-    $("settings").close();
-    if (pending.length) sync();
+  $("connect-button").disabled = true;
+  $("status").textContent = "Signing in…";
+  try {
+    const { data, error } = await cloud.auth.signInWithPassword({
+      email: $("email").value.trim(), password: $("password").value
+    });
+    if (error) throw error;
+    userId = data.user.id;
+    if (await sync()) $("settings").close();
+  } catch (error) {
+    $("status").textContent = error.message;
+  } finally {
+    $("password").value = "";
+    $("connect-button").disabled = false;
+    showSyncControls();
   }
 };
-$("disconnect").onclick = () => {
-  token = "";
-  localStorage.removeItem(tokenKey);
+$("disconnect").onclick = async () => {
+  const signedOut = await cloud.auth.signOut({ scope: "local" });
+  if (signedOut.error) {
+    $("status").textContent = signedOut.error.message;
+    return;
+  }
+  userId = null;
   $("status").textContent = "Disconnected";
-  $("disconnect").disabled = true;
+  showSyncControls();
 };
 $("close").onclick = () => $("settings").close();
 $("settings").addEventListener("close", () => {
@@ -546,6 +551,7 @@ $("settings").addEventListener("close", () => {
 window.addEventListener("hashchange", navigate);
 window.addEventListener("focus", () => sync());
 window.addEventListener("online", () => sync());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
 document.addEventListener("focusout", () => {
   if (needsRender) window.setTimeout(() => {
     const active = document.activeElement;
@@ -563,4 +569,12 @@ setInterval(() => {
 }, 30000);
 $("status").textContent = "Connect this device";
 navigate();
-if (token && location.hash !== "#sync") sync();
+cloud.auth.getSession().then(({ data, error }) => {
+  if (error) {
+    $("status").textContent = error.message;
+    return;
+  }
+  userId = data.session?.user.id || null;
+  showSyncControls();
+  if (userId) sync();
+});

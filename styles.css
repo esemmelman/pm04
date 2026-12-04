@@ -104,7 +104,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .new-task-row td:nth-child(2) { padding: 0; }
 .new-task { display: block; width: 100%; height: 21px; padding: 1px 4px; border: 0; background: transparent; text-align: center; }
 .new-task:focus { outline: 2px solid #367d66; outline-offset: -2px; }
-.detail textarea, .detail label input, #token { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.detail textarea, .detail label input, #credentials input { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
 .section-heading button { white-space: nowrap; }
 .detail { max-width: 760px; margin: auto; padding: clamp(16px, 4vw, 32px); }
 .detail > a, dialog a { color: var(--accent); }
@@ -113,7 +113,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .detail h3 { margin: 0; font-size: 1.02rem; }
 .detail .section-heading { justify-content: space-between; margin-bottom: 8px; }
 .detail label, dialog label { display: block; font-weight: 600; }
-.detail textarea, .detail label input, #token { display: block; margin-top: 6px; font-weight: 400; }
+.detail textarea, .detail label input, #credentials input { display: block; margin-top: 6px; font-weight: 400; }
+#credentials input + label { margin-top: 10px; }
 .detail textarea { resize: vertical; }
 .detail .start-date { max-width: 200px; margin-bottom: 16px; }
 .entry { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
@@ -129,17 +130,23 @@ dialog .actions { margin-top: 14px; flex-wrap: wrap; }
 .gantt-view h2 { margin: 10px 0; }
 .gantt-view a { color: var(--accent); }
 .gantt-scroll { overflow-x: auto; border: 1px solid var(--line); }
-.gantt-timeline { min-width: 760px; font-size: .81rem; }
+.gantt-timeline {
+  --gantt-task-width: 180px;
+  --gantt-day-width: 80px;
+  min-width: calc(var(--gantt-task-width) + var(--gantt-days) * var(--gantt-day-width));
+  font-size: .81rem;
+}
 .gantt-timeline h3 { margin: 0; padding: 6px 8px; background: #245b43; color: white; }
-.gantt-row { display: grid; grid-template-columns: minmax(150px, 28%) 1fr; border-bottom: 1px solid var(--line); }
-.gantt-row > :first-child { padding: 6px 8px; overflow-wrap: anywhere; }
+.gantt-row { display: grid; grid-template-columns: var(--gantt-task-width) 1fr; border-bottom: 1px solid #dce1de; }
+.gantt-row > :first-child { position: sticky; left: 0; z-index: 1; padding: 6px 8px; overflow-wrap: anywhere; background: #fff; border-right: 1px solid #929d97; }
 .gantt-header { background: #fff7d6; font-weight: 700; }
-.gantt-ticks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; }
-.gantt-ticks span { text-align: center; white-space: nowrap; }
+.gantt-header > :first-child { background: inherit; }
+.gantt-ticks { display: grid; grid-template-columns: repeat(var(--gantt-days), minmax(0, 1fr)); }
+.gantt-ticks span { padding: 6px 0; border-right: 1px solid #929d97; text-align: center; white-space: nowrap; }
 .gantt-track {
   position: relative;
   min-height: 27px;
-  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 7));
+  background: repeating-linear-gradient(to right, transparent 0 calc(100% / var(--gantt-days) - 1px), #929d97 calc(100% / var(--gantt-days) - 1px) calc(100% / var(--gantt-days)));
 }
 .gantt-bar { position: absolute; top: 50%; height: 10px; min-width: 2px; transform: translateY(-50%); border-radius: 2px; background: var(--accent); }
 .gantt-bar.milestone { width: 9px; height: 9px; transform: translate(-50%, -50%) rotate(45deg); }
