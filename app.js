@@ -57,15 +57,25 @@ function orderedProjectIds(target) {
     .filter((id) => Object.hasOwn(target.projects, id));
 }
 
-function projectEntries(target) {
+function projectEntries(target, archive = false) {
   const ids = orderedProjectIds(target);
-  const entries = ids
-    .map((id) => [id, target.projects[id]]);
-  const lastUsed = entries.findLastIndex(([, project]) => !isBlankProject(project));
-  if (lastUsed + 1 < entries.length) return entries.slice(0, lastUsed + 2);
+  const entries = ids.map((id) => [id, target.projects[id]]);
+  if (archive) {
+    return entries.flatMap(([id, project]) => {
+      if (project.archived) return [[id, project]];
+      const tasks = Object.fromEntries(Object.entries(project.tasks).filter(([, task]) => task.archived));
+      return Object.keys(tasks).length ? [[id, { ...project, tasks }]] : [];
+    });
+  }
+  const active = entries.filter(([, project]) => !project.archived);
+  const lastUsed = active.findLastIndex(([, project]) => !isBlankProject(project));
+  const visible = active.slice(0, lastUsed + 2).map(([id, project]) => [id, {
+    ...project, tasks: Object.fromEntries(Object.entries(project.tasks).filter(([, task]) => !task.archived))
+  }]);
+  if (lastUsed + 1 < active.length) return visible;
   const lastNumber = [...ids, ...(target.deletedProjects || [])]
     .reduce((max, id) => Math.max(max, Number(/^project-(\d+)$/.exec(id)?.[1]) || 0), projectOrder.length);
-  return [...entries, ["project-" + (lastNumber + 1), blankProject()]];
+  return [...visible, ["project-" + (lastNumber + 1), blankProject()]];
 }
 
 function apply(target, { path, value, move, projectMove, ganttMove }) {
@@ -99,7 +109,7 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
     if (target.projectOrder) target.projectOrder = target.projectOrder.filter((id) => id !== projectId);
     return;
   }
-  const startsProject = field === "title" || field === "description" ||
+  const startsProject = field === "title" || field === "description" || field === "archived" ||
     (path.length === 4 && ["tasks", "notes", "urls"].includes(field));
   if (root === "projects" && startsProject && value !== null && /^project-\d+$/.test(projectId) &&
     !Object.hasOwn(target.projects, projectId)) {
@@ -398,18 +408,24 @@ function dateCell(value, caption, onChange, onKeydown) {
   return cell;
 }
 
-function projectTitle(id, name, onNamed) {
-  const href = "#project/" + id;
+const projectDoubleClickDelay = 400;
+
+function projectTitle(id, name, onNamed, prefix) {
+  const href = "#" + prefix + "project/" + id;
+  const caption = name || (prefix ? "Untitled project" : "Project name");
   const className = name ? "project-title" : "project-title untitled";
-  const title = touchLayout.matches ? button(name || "Project name", () => { location.hash = href; }, className)
-    : node("a", { className, href, draggable: false }, name || "Project name");
+  const title = touchLayout.matches ? button(caption, null, className)
+    : node("a", { className, href, draggable: false }, caption);
   Object.assign(title, {
     draggable: false,
     title: name || "Name this project"
   });
-  if (!name) {
-    title.onclick = (event) => {
-      event.preventDefault();
+  let clickTimer;
+  function activate() {
+    if (!title.isConnected) return;
+    if (name || prefix) {
+      location.hash = href;
+    } else {
       const input = label(node("input", {
         className: "project-title inline-project-title",
         placeholder: "Project name", maxLength: 100, enterKeyHint: "done", autocomplete: "off"
@@ -420,7 +436,7 @@ function projectTitle(id, name, onNamed) {
         finished = true;
         const newName = save ? input.value.trim() : "";
         if (newName) edit(["projects", id, "title"], newName);
-        const nextTitle = newName ? projectTitle(id, newName, onNamed) : title;
+        const nextTitle = newName ? projectTitle(id, newName, onNamed, prefix) : title;
         input.replaceWith(nextTitle);
         if (newName) onNamed(newName);
         if (focusTitle) nextTitle.focus();
@@ -433,19 +449,41 @@ function projectTitle(id, name, onNamed) {
       input.onblur = () => finish(true, false);
       title.replaceWith(input);
       input.focus();
-    };
+    }
   }
+  title.onclick = (event) => {
+    if ((name || prefix) && title.tagName === "A" && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
+    event.preventDefault();
+    clearTimeout(clickTimer);
+    if (event.detail === 0) activate();
+    else if (event.detail === 1) clickTimer = setTimeout(activate, projectDoubleClickDelay);
+  };
   return title;
 }
 
-function projectCard(id, project, onNamed) {
+function projectCard(id, project, onNamed, prefix) {
   const path = ["projects", id];
   const tasks = orderedTasks(project);
-  const title = projectTitle(id, project.title, onNamed);
+  const title = projectTitle(id, project.title, onNamed, prefix);
   const heading = node("div", { className: "project-head" },
-    button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"),
+    button("Gantt", () => { location.hash = prefix + "gantt/project/" + id; }, "gantt-button"),
     node("h2", {}, title),
-    button("Gantt All", () => { location.hash = "gantt/all/" + id; }, "gantt-button"));
+    button("Gantt All", () => { location.hash = prefix + "gantt/all/" + id; }, "gantt-button"));
+  const toggleArchive = () => { location.hash = prefix ? "" : "archive"; };
+  const archiveGesture = (target) => !target.closest(".gantt-button, input");
+  heading.ondblclick = (event) => {
+    if (archiveGesture(event.target)) {
+      event.preventDefault();
+      toggleArchive();
+    }
+  };
+  let lastTap = -Infinity;
+  heading.onclick = (event) => {
+    if (!touchLayout.matches || event.detail !== 1 || !archiveGesture(event.target)) return;
+    const now = performance.now();
+    if (now - lastTap < projectDoubleClickDelay) toggleArchive();
+    lastTap = now;
+  };
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
   sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
@@ -469,12 +507,12 @@ function projectCard(id, project, onNamed) {
         render();
       }
     }), "Complete " + task.name);
-    const href = "#task/" + id + "/" + taskId;
+    const href = "#" + prefix + "task/" + id + "/" + taskId;
     const link = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "task-link")
       : node("a", { href, className: "task-link", draggable: false }, task.name);
     const row = node("tr", {
       className: task.complete ? "done" : days < 0 ? "overdue" : "",
-      draggable: !touchLayout.matches,
+      draggable: !prefix && !touchLayout.matches,
       ondragstart(event) {
         draggedTask = { from: id, taskId };
         event.dataTransfer.effectAllowed = "move";
@@ -491,10 +529,15 @@ function projectCard(id, project, onNamed) {
       }),
       node("td", {}, days === null ? "—" : String(days))
     );
-    enableDrop(row, id, taskId);
-    if (touchLayout.matches) enableTaskTouch(link, row, { from: id, taskId });
+    if (!prefix) {
+      enableDrop(row, id, taskId);
+      if (touchLayout.matches) enableTaskTouch(link, row, { from: id, taskId });
+    }
     body.append(row);
   }
+  table.append(body);
+  const card = node("section", { className: "project" }, heading, table);
+  if (prefix) return card;
   const draft = taskDrafts.get(id) || { name: "", due: "" };
   taskDrafts.set(id, draft);
   function addTask(event) {
@@ -525,8 +568,7 @@ function projectCard(id, project, onNamed) {
     node("td"), node("td", {}, name), draftDate, node("td"));
   enableDrop(newRow, id);
   body.append(newRow);
-  table.append(body);
-  return node("section", { className: "project" }, heading, table);
+  return card;
 }
 
 function httpUrl(value) {
@@ -683,7 +725,7 @@ function entries(item, path, field, singular, title) {
   return section;
 }
 
-function detail(item, path) {
+function detail(item, path, prefix) {
   const project = path.length === 2;
   const field = project ? "title" : "name";
   const namePath = [...path, field];
@@ -698,10 +740,15 @@ function detail(item, path) {
       input.value = trimmed;
     }
   }), caption);
+  const archive = node("input", {
+    type: "checkbox", checked: Boolean(item.archived),
+    onchange(event) { edit([...path, "archived"], event.currentTarget.checked); }
+  });
   const description = editor("textarea", item.description || "", [...path, "description"], { rows: project ? 2 : 5 });
   const page = node("article", { className: project ? "detail" : "detail task-detail" },
-    node("a", { href: "#" }, "← Projects"),
+    node("a", { href: "#" + prefix }, prefix ? "← Archived" : "← Projects"),
     node("h2", {}, name),
+    node("label", { className: "archive-control" }, archive, "Archive"),
     node("label", {}, "Description", description),
     entries(item, path, "notes", "note", "Notes"),
     entries(item, path, "urls", "URL", "URLs")
@@ -709,7 +756,7 @@ function detail(item, path) {
   if (!project || Object.hasOwn(workspace.projects, path[1])) {
     page.append(button(project ? "Delete project" : "Delete task", () => {
       const question = project ? "Delete this project and all its tasks, notes, and URLs?" : "Delete this task?";
-      if (confirm(question)) { edit(path, null); location.hash = ""; }
+      if (confirm(question)) { edit(path, null); location.hash = prefix; }
     }, "secondary danger"));
   }
   return page;
@@ -971,11 +1018,11 @@ function enableGanttTaskDrag(timeline, rows, { all, axis, countdown }) {
   }
 }
 
-function gantt(projects, all, returnProjectId) {
+function gantt(projects, all, returnProjectId, prefix) {
   const day = 86400000;
   const tasks = ganttTasks(workspace, projects, all);
   const chart = node("article", { className: "gantt-view" },
-    node("a", { href: returnProjectId ? "#projects/" + returnProjectId : "#" }, "← Projects"),
+    node("a", { href: "#" + prefix + (returnProjectId ? "projects/" + returnProjectId : "") }, prefix ? "← Archived" : "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
   const dated = tasks.filter((row) => Number.isFinite(row.dueDay));
   const latestByProject = new Map();
@@ -1097,7 +1144,7 @@ function gantt(projects, all, returnProjectId) {
       due.click();
     };
     const projectText = all ? " (" + projectName + ")" : "";
-    const href = "#task/" + id + "/" + taskId;
+    const href = "#" + prefix + "task/" + id + "/" + taskId;
     const name = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "gantt-task-edit")
       : node("a", { href, draggable: false }, task.name);
     const taskLabel = node("div", { className: "gantt-task" },
@@ -1114,7 +1161,7 @@ function gantt(projects, all, returnProjectId) {
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
   }
-  enableGanttTaskDrag(timeline, dragRows, { all, axis, countdown });
+  if (!prefix) enableGanttTaskDrag(timeline, dragRows, { all, axis, countdown });
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return {
     chart,
@@ -1128,7 +1175,12 @@ function gantt(projects, all, returnProjectId) {
   };
 }
 
-function projectBoard(projects) {
+function projectBoard(projects, prefix) {
+  const archiveHeader = prefix ? node("div", { className: "archive-header" },
+    node("a", { href: "#" }, "← Projects"), node("h2", {}, "Archived")) : null;
+  if (!projects.length) {
+    return node("div", { className: "project-board" }, archiveHeader, node("p", {}, "No archived projects or tasks."));
+  }
   const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }), "Projects");
   const nav = label(node("nav", { className: "project-pages" }), "Choose project");
   const cards = new Map();
@@ -1214,13 +1266,13 @@ function projectBoard(projects) {
         card.querySelector(".project-title").setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
       }
       updatePage();
-    });
+    }, prefix);
     const control = label(button("", () => {
       strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
     }, "project-page"), project.title || "Project " + (index + 1));
     cards.set(id, card);
     card.dataset.projectId = id;
-    if (activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id);
+    if (!prefix && activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id);
     strip.append(card);
     nav.append(control);
   }
@@ -1231,7 +1283,9 @@ function projectBoard(projects) {
   };
   strip.addEventListener("scroll", updatePage, { passive: true });
   nav.firstElementChild.setAttribute("aria-current", "true");
-  return node("div", { className: "project-board" }, strip, nav);
+  const board = node("div", { className: "project-board" }, strip, nav);
+  if (archiveHeader) board.prepend(archiveHeader);
+  return board;
 }
 
 function projectStartOffset(strip, id) {
@@ -1249,33 +1303,38 @@ function render() {
   const visibleDay = dayWidth
     ? Number(previousGantt.firstElementChild.dataset.ganttFirst) + previousGantt.scrollLeft / dayWidth * 86400000
     : null;
-  const [route, projectId, taskId] = location.hash.slice(1).split("/");
+  const parts = location.hash.slice(1).split("/");
+  const archive = parts[0] === "archive";
+  const prefix = archive ? "archive/" : "";
+  const [route, projectId, taskId] = archive ? parts.slice(1) : parts;
+  if (previous && previous.hasAttribute("data-archive-view") !== archive) projectScroll = 0;
   const returnProject = route === "projects" ? projectId : null;
   const previousStart = returnProject ? projectStartOffset(previous, returnProject) : null;
   const alignProject = returnProject && (previous?.dataset.returnProject !== returnProject ||
     previousStart === null || Math.abs(projectScroll - previousStart) < 1);
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
-  const projects = projectEntries(workspace);
+  const projects = projectEntries(workspace, archive);
   const chartProject = projects.find(([id]) => id === taskId);
-  const editableProject = route === "project" && projects.find(([id]) => id === projectId);
+  const editableProject = route === "project" && (project || projects.find(([id]) => id === projectId)?.[1]);
   let view;
   let fitGantt;
   if (route === "task" && task) {
-    view = detail(task, ["projects", projectId, "tasks", taskId]);
+    view = detail(task, ["projects", projectId, "tasks", taskId], prefix);
   } else if (editableProject) {
-    view = detail(editableProject[1], ["projects", projectId]);
+    view = detail(editableProject, ["projects", projectId], prefix);
   } else if (route === "gantt" && projectId === "all") {
-    ({ chart: view, fit: fitGantt } = gantt(projects.filter(([, item]) => !isBlankProject(item)), true, chartProject?.[0]));
+    ({ chart: view, fit: fitGantt } = gantt(archive ? projects : projects.filter(([, item]) => !isBlankProject(item)), true, chartProject?.[0], prefix));
   } else if (route === "gantt" && projectId === "project" && chartProject) {
-    ({ chart: view, fit: fitGantt } = gantt([chartProject], false, chartProject[0]));
+    ({ chart: view, fit: fitGantt } = gantt([chartProject], false, chartProject[0], prefix));
   } else {
-    view = projectBoard(projects);
+    view = projectBoard(projects, prefix);
   }
   $("view").replaceChildren(view);
   fitGantt?.();
   const strip = view.querySelector(".projects");
   if (strip) {
+    strip.toggleAttribute("data-archive-view", archive);
     const start = returnProject ? projectStartOffset(strip, returnProject) : null;
     if (start !== null) {
       strip.dataset.returnProject = returnProject;

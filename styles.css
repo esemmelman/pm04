@@ -57,6 +57,9 @@ button:disabled { opacity: .55; cursor: wait; }
 }
 .project[data-project-drop="after"]::after { inset: 0 0 0 auto; }
 .project-pages { display: flex; flex-wrap: wrap; justify-content: center; }
+.archive-header { display: flex; align-items: baseline; gap: 16px; padding-block: 8px; }
+.archive-header a { color: var(--accent); }
+.archive-header h2 { font-size: 1rem; }
 .project-page { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
 .project-page:hover { background: transparent; }
 .project-page::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border: 1px solid var(--accent); border-radius: 50%; }
@@ -92,6 +95,7 @@ main:has(.projects) .sync-prompt:not([hidden]) {
   display: grid;
   grid-template-columns: 27px minmax(0, 1fr) 106px;
   align-items: center;
+  touch-action: manipulation;
   background: #245b43;
   color: white;
   border: 1px solid #929d97;
@@ -163,6 +167,8 @@ main:has(.task-detail) { padding-bottom: 0; }
 .detail h3 { margin: 0; font-size: 1.02rem; }
 .detail .section-heading { justify-content: space-between; margin-bottom: 8px; }
 .detail label, dialog label { display: block; font-weight: 600; }
+.detail .archive-control { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.detail .archive-control input { width: 16px; min-width: 16px; height: 16px; margin: 0; padding: 0; }
 .detail textarea, .detail label input, #credentials input { display: block; margin-top: 6px; font-weight: 400; }
 #credentials input + label { margin-top: 10px; }
 .detail textarea { resize: vertical; }
