@@ -788,26 +788,67 @@ function ganttDaysThatFit() {
   return Math.max(7, Math.floor(available / dayWidth));
 }
 
-function enableGanttRowReorder(rows, all) {
-  const countByDate = new Map();
-  for (const { due } of rows.values()) countByDate.set(due, (countByDate.get(due) || 0) + 1);
+function enableGanttTaskDrag(timeline, rows, { all, first, days }) {
+  const dates = timeline.querySelectorAll(".gantt-date");
+  const dateMarker = node("div", { className: "gantt-drop-column", hidden: true, ariaHidden: "true" });
+  timeline.append(dateMarker);
   let source;
   let target;
+  let point;
+  let scrollFrame;
 
   function clearTarget() {
-    if (target) delete target.row.dataset.ganttDrop;
+    if (target?.row) delete target.row.dataset.ganttDrop;
+    if (target?.dateIndex !== undefined) delete dates[target.dateIndex].dataset.ganttDateDrop;
+    dateMarker.hidden = true;
     target = undefined;
   }
 
-  function mark(row, y) {
+  function mark(element, x, y) {
     clearTarget();
+    const axis = element?.closest(".gantt-track, .gantt-ticks");
+    if (axis) {
+      const bounds = axis.getBoundingClientRect();
+      const dateIndex = Math.floor((x - bounds.left) / (bounds.width / days));
+      if (dateIndex < 0 || dateIndex >= days) return false;
+      dates[dateIndex].dataset.ganttDateDrop = "";
+      dateMarker.style.setProperty("--drop-column", dateIndex);
+      dateMarker.hidden = false;
+      target = { dateIndex };
+      return true;
+    }
+    const row = element?.closest(".gantt-task")?.closest(".gantt-row");
     const task = rows.get(row);
-    if (!source || !task || row === source.row || task.due !== source.due) return false;
+    if (!source.due || !task || row === source.row || task.due !== source.due) return false;
     const bounds = row.getBoundingClientRect();
     const after = y >= bounds.top + bounds.height / 2;
     row.dataset.ganttDrop = after ? "after" : "before";
     target = { ...task, row, after };
     return true;
+  }
+
+  function edgeScroll() {
+    if (!timeline.isConnected || !source || !point) {
+      finish(false);
+      return;
+    }
+    const scroller = timeline.parentElement;
+    const { left, right, top, bottom } = scroller.getBoundingClientRect();
+    const axisStart = timeline.querySelector(".gantt-header > :first-child").getBoundingClientRect().right;
+    const x = point.x >= right - 22 ? 8 : point.x >= axisStart && point.x <= axisStart + 22 ? -8 : 0;
+    const y = point.y >= bottom - 22 ? 6 : point.y <= top + 22 ? -6 : 0;
+    const { scrollLeft, scrollTop } = scroller;
+    if (x || y) scroller.scrollBy(x, y);
+    if (scroller.scrollLeft !== scrollLeft || scroller.scrollTop !== scrollTop) {
+      mark(document.elementFromPoint(point.x, point.y), point.x, point.y);
+    }
+    scrollFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  function hover(element, x, y) {
+    point = { x, y };
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(edgeScroll);
+    return mark(element, x, y);
   }
 
   function begin(row, task) {
@@ -817,18 +858,45 @@ function enableGanttRowReorder(rows, all) {
 
   function finish(drop) {
     if (!source) return;
-    const move = drop && target && {
-      from: source.id, taskId: source.taskId, to: target.id, anchor: target.taskId, after: target.after
-    };
+    let changed = false;
+    if (drop && target?.dateIndex !== undefined) {
+      const task = workspace.projects[source.id]?.tasks[source.taskId];
+      const date = new Date(first + target.dateIndex * 86400000).toISOString().slice(0, 10);
+      if (task && task.due !== date) {
+        edit(["projects", source.id, "tasks", source.taskId, "due"], date);
+        changed = true;
+      }
+    } else if (drop && target?.row) {
+      const move = { from: source.id, taskId: source.taskId, to: target.id, anchor: target.taskId, after: target.after };
+      saveOperation(all ? { ganttMove: move } : { move });
+      changed = true;
+    }
     delete source.row.dataset.ganttRowDragging;
     source = undefined;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = undefined;
+    point = undefined;
     clearTarget();
-    if (move) saveOperation(all ? { ganttMove: move } : { move });
-    if (move || needsRender) render();
+    if (changed || needsRender) render();
   }
 
+  timeline.ondragover = (event) => {
+    if (!source || !hover(event.target, event.clientX, event.clientY)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  };
+  timeline.ondragleave = (event) => {
+    if (timeline.contains(event.relatedTarget)) return;
+    clearTarget();
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = undefined;
+  };
+  timeline.ondrop = (event) => {
+    if (!source || !mark(event.target, event.clientX, event.clientY)) return;
+    event.preventDefault();
+    finish(true);
+  };
   for (const [row, task] of rows) {
-    if (!task.due || countByDate.get(task.due) < 2) continue;
     const name = row.querySelector(".gantt-task");
     name.classList.add("gantt-reorderable");
     name.draggable = !touchLayout.matches;
@@ -838,23 +906,10 @@ function enableGanttRowReorder(rows, all) {
       event.dataTransfer.setData("text/plain", name.textContent);
     };
     name.ondragend = () => finish(false);
-    row.ondragover = (event) => {
-      if (!mark(row, event.clientY)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-    };
-    row.ondragleave = (event) => {
-      if (target?.row === row && !row.contains(event.relatedTarget)) clearTarget();
-    };
-    row.ondrop = (event) => {
-      if (target?.row !== row) return;
-      event.preventDefault();
-      finish(true);
-    };
     if (touchLayout.matches) {
       enableTouchDrag(name, {
         arm: () => begin(row, task),
-        move: ({ clientX, clientY }) => mark(document.elementFromPoint(clientX, clientY)?.closest(".gantt-row"), clientY),
+        move: ({ clientX, clientY }) => hover(document.elementFromPoint(clientX, clientY), clientX, clientY),
         finish
       });
     }
@@ -943,7 +998,7 @@ function gantt(projects, all) {
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
   }
-  enableGanttRowReorder(dragRows, all);
+  enableGanttTaskDrag(timeline, dragRows, { all, first, days });
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
 }
