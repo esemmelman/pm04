@@ -641,30 +641,37 @@ function gantt(projects, all) {
   const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) : Date.parse(today());
   const last = dated.reduce((max, row) => Math.max(max, row.end), first);
   const days = Math.max(7, (last - first) / day + 1);
-  const ticks = node("div", { className: "gantt-ticks" });
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
     const parts = dateFormat.formatToParts(date);
     return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
   };
-  for (let index = 0; index < days; index++) ticks.append(node("span", {}, formattedDate(first + index * day)));
-  const timeline = node("div", { className: "gantt-timeline" },
-    node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
+  function dateHeader() {
+    const ticks = node("div", { className: "gantt-ticks" });
+    for (let index = 0; index < days; index++) {
+      const date = new Date(first + index * day);
+      const caption = formattedDate(date);
+      const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+      const weekday = "SMTWTFS"[date.getUTCDay()];
+      ticks.append(label(node("div", { className: "gantt-date", title: caption, role: "group" },
+        node("span", {}, month), node("span", {}, String(date.getUTCDate())), node("span", {}, weekday)), caption));
+    }
+    return node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks);
+  }
+  const timeline = node("div", { className: "gantt-timeline" });
   timeline.style.setProperty("--gantt-days", days);
+  if (!all || !groups.length) timeline.append(dateHeader());
   for (const group of groups) {
-    if (all) timeline.append(node("h3", {}, group.title));
+    if (all) timeline.append(node("h3", {}, group.title), dateHeader());
     if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
     for (const { id, taskId, task, start, end } of group.rows) {
       const cell = node("div", { className: "gantt-track" });
       if (Number.isFinite(end)) {
-        const milestone = start === end;
-        const summary = milestone ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
-        const bar = node("span", { className: "gantt-bar" + (task.complete ? " done" : "") + (milestone ? " milestone" : ""), title: summary });
-        const offset = ((start - first) / day + (milestone ? 0.5 : 0)) / days;
-        bar.style.left = (offset * 100) + "%";
-        if (!milestone) bar.style.width = (((end - start) / day + 1) / days * 100) + "%";
-        bar.setAttribute("role", "img");
-        bar.setAttribute("aria-label", summary);
+        const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
+        const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
+        const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
+        bar.style.setProperty("--task-offset", (start - first) / day);
+        bar.style.setProperty("--task-duration", (end - start) / day + 1);
         cell.append(bar);
       } else {
         cell.append(node("span", { className: "gantt-empty" }, "No dates"));
