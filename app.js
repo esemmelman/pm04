@@ -23,6 +23,8 @@ let workspace = saved?.workspace || {
 };
 let pending = saved?.pending || [];
 let userId = null;
+let syncProblem = false;
+let sessionReady = false;
 let syncing = false;
 let syncTimer;
 let needsRender = false;
@@ -177,17 +179,16 @@ function dateCell(value, caption, onChange, onKeydown) {
   return cell;
 }
 
-function projectCard(id, project, first) {
+function projectCard(id, project) {
   const path = ["projects", id];
   const tasks = orderedTasks(project);
   const title = label(editor("input", project.title, [...path, "title"], {
     className: "project-title", placeholder: "Project title", maxLength: 100
   }), "Project title");
-  const heading = node("div", { className: "project-head" }, node("h2", {}, title));
-  if (first) {
-    heading.prepend(button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"));
-    heading.append(button("Gantt All", () => { location.hash = "gantt/all"; }, "gantt-button"));
-  }
+  const heading = node("div", { className: "project-head" },
+    button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"),
+    node("h2", {}, title),
+    button("Gantt All", () => { location.hash = "gantt/all"; }, "gantt-button"));
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
   sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
@@ -275,6 +276,83 @@ function httpUrl(value) {
   } catch { return ""; }
 }
 
+const noteTags = new Set(["B", "STRONG", "I", "EM", "U", "BR", "DIV", "P", "UL", "OL", "LI"]);
+
+function cleanNote(markup) {
+  const template = node("template", { innerHTML: markup });
+  const output = node("div");
+  function copy(source, target) {
+    for (const child of source.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        target.append(child.textContent);
+      } else if (noteTags.has(child.nodeName)) {
+        const allowed = node(child.nodeName.toLowerCase());
+        copy(child, allowed);
+        target.append(allowed);
+      } else if (child.nodeName === "SPAN") {
+        copy(child, target);
+      }
+    }
+  }
+  copy(template.content, output);
+  return output.innerHTML;
+}
+
+function noteField(id, value, path, caption) {
+  const body = label(node("div", {
+    id, className: "note-body", contentEditable: "true", role: "textbox", spellcheck: true
+  }), caption);
+  body.setAttribute("aria-multiline", "true");
+  if (typeof value === "string") body.textContent = value;
+  else body.innerHTML = cleanNote(value.html);
+  let savedHtml = body.innerHTML;
+  let selectionRange;
+  const save = () => {
+    const html = cleanNote(body.innerHTML);
+    if (html === savedHtml) return;
+    savedHtml = html;
+    edit(path, { html });
+  };
+  body.oninput = save;
+  body.onblur = () => {
+    const selection = window.getSelection();
+    if (selection.rangeCount && body.contains(selection.anchorNode) && body.contains(selection.focusNode)) {
+      selectionRange = selection.getRangeAt(0).cloneRange();
+    }
+  };
+  body.onpaste = (event) => {
+    event.preventDefault();
+    document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+    save();
+  };
+  body.ondrop = (event) => event.preventDefault();
+  const tools = [
+    ["B", "Bold", "bold"], ["I", "Italic", "italic"], ["U", "Underline", "underline"],
+    ["• List", "Bulleted list", "insertUnorderedList"], ["1. List", "Numbered list", "insertOrderedList"]
+  ].map(([text, name, command]) => {
+    const tool = label(button(text, () => {
+      const selection = window.getSelection();
+      if (!body.contains(selection.anchorNode)) {
+        body.focus();
+        if (selectionRange) {
+          selection.removeAllRanges();
+          selection.addRange(selectionRange);
+        }
+      }
+      document.execCommand(command);
+      save();
+    }, "note-tool"), name);
+    tool.title = name;
+    tool.onmousedown = (event) => event.preventDefault();
+    return tool;
+  });
+  return {
+    body,
+    panel: node("div", { className: "note-panel" }, node("span", { className: "note-caption" }, caption),
+      label(node("div", { className: "note-tools", role: "group" }, ...tools), caption + " formatting"), body)
+  };
+}
+
 function entries(task, path, field, singular, title) {
   const isUrl = field === "urls";
   const section = node("section", {}, node("div", { className: "section-heading" },
@@ -289,20 +367,21 @@ function entries(task, path, field, singular, title) {
   Object.entries(task[field]).forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
     const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
-    const control = editor(isUrl ? "input" : "textarea", isUrl ? url.address : value,
-      isUrl ? [...entryPath, "address"] : entryPath, {
-      id, ...(isUrl ? { type: "url", placeholder: "https://example.com" } : { rows: 2, placeholder: "Note" })
-    });
+    const note = !isUrl && noteField(id, value, entryPath, "Note " + (index + 1));
+    const control = isUrl ? editor("input", url.address, [...entryPath, "address"], {
+      id, type: "url", placeholder: "https://example.com"
+    }) : note.body;
     const friendlyName = isUrl && editor("input", url.name, [...entryPath, "name"]);
     const remove = button("Remove", () => {
-      if ((!control.value && !friendlyName?.value) || confirm("Remove this " + singular + "?")) {
+      const empty = isUrl ? !control.value && !friendlyName.value : !control.textContent.trim();
+      if (empty || confirm("Remove this " + singular + "?")) {
         edit(entryPath, null);
         render();
       }
     });
     label(remove, "Remove " + singular + " " + (index + 1));
     const fields = node("div", { className: "entry-fields" },
-      node("label", {}, (isUrl ? "URL " : "Note ") + (index + 1), control));
+      isUrl ? node("label", {}, "URL " + (index + 1), control) : note.panel);
     const entry = node("div", { className: "entry" }, fields, remove);
     if (isUrl) {
       fields.prepend(node("label", {}, "Friendly name", friendlyName));
@@ -334,11 +413,10 @@ function detail(task, path) {
       edit([...path, "name"], input.value);
     }
   }), "Task name");
-  const description = editor("textarea", task.description, [...path, "description"], { rows: 5 });
+  const description = editor("textarea", task.description, [...path, "description"], { rows: 2 });
   return node("article", { className: "detail" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, name),
-    node("label", { className: "start-date" }, "Start date", editor("input", task.start || "", [...path, "start"], { type: "date" })),
     node("label", {}, "Description", description),
     entries(task, path, "notes", "note", "Notes"),
     entries(task, path, "urls", "URL", "URLs"),
@@ -403,7 +481,7 @@ function gantt(projects, all) {
 }
 
 function projectBoard(projects) {
-  const cards = projects.map(([id, project], index) => projectCard(id, project, index === 0));
+  const cards = projects.map(([id, project]) => projectCard(id, project));
   const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }, ...cards), "Projects");
   const controls = projects.map(([, project], index) => label(
     button("", () => { strip.scrollLeft = cards[index].offsetLeft - cards[0].offsetLeft; }, "project-page"),
@@ -448,6 +526,12 @@ function showSyncControls() {
   $("disconnect").hidden = !userId;
   $("disconnect").disabled = syncing;
   $("export-pending").hidden = !pending.length;
+  $("mobile-sync").hidden = !sessionReady || (Boolean(userId) && !syncProblem);
+  $("mobile-sync").textContent = userId ? "Check project sync" : "Sign in to load your projects";
+}
+
+function editingView(element) {
+  return $("view").contains(element) && (element.matches("input, textarea") || element.closest(".note-panel"));
 }
 
 async function sync() {
@@ -478,17 +562,18 @@ async function sync() {
       for (const operation of pending) apply(remote, operation);
       if (JSON.stringify(workspace) !== JSON.stringify(remote)) {
         workspace = remote;
-        const active = document.activeElement;
-        needsRender = $("view").contains(active) && active.matches("input, textarea");
+        needsRender = Boolean(editingView(document.activeElement));
         if (!needsRender) render();
       }
       persist();
+      syncProblem = false;
       $("status").textContent = "Connected";
       if (pending.length) syncTimer = setTimeout(sync, 750);
       return true;
     }
     throw new Error("The workspace changed during sync. Sync will retry.");
   } catch (error) {
+    syncProblem = true;
     $("status").textContent = error.message;
     return false;
   } finally {
@@ -555,14 +640,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) sync
 document.addEventListener("focusout", () => {
   if (needsRender) window.setTimeout(() => {
     const active = document.activeElement;
-    if (needsRender && !($("view").contains(active) && active.matches("input, textarea"))) render();
+    if (needsRender && !editingView(active)) render();
   }, 0);
 });
 setInterval(() => { if (!document.hidden) sync(); }, 20000);
 let lastDay = new Date().toDateString();
 setInterval(() => {
   const day = new Date().toDateString();
-  if (day !== lastDay && !document.activeElement.matches("input, textarea")) {
+  if (day !== lastDay && !editingView(document.activeElement)) {
     lastDay = day;
     render();
   }
@@ -570,8 +655,10 @@ setInterval(() => {
 $("status").textContent = "Connect this device";
 navigate();
 cloud.auth.getSession().then(({ data, error }) => {
+  sessionReady = true;
   if (error) {
     $("status").textContent = error.message;
+    showSyncControls();
     return;
   }
   userId = data.session?.user.id || null;

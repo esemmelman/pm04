@@ -37,6 +37,16 @@ button:disabled { opacity: .55; cursor: wait; }
 .project-page:hover { background: transparent; }
 .project-page::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border: 1px solid var(--accent); border-radius: 50%; }
 .project-page[aria-current="true"]::after { background: var(--accent); }
+.mobile-sync { display: none; }
+@media (hover: none), (max-width: 639px) {
+  main:has(.projects) .mobile-sync:not([hidden]) {
+    display: block;
+    width: fit-content;
+    margin: 4px auto 0;
+    font-size: .8rem;
+    color: var(--accent);
+  }
+}
 @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
   main:has(.projects) { width: min(840px, 100%); }
   .projects { grid-auto-columns: calc((100% - 9px) / 2); }
@@ -116,10 +126,26 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .detail textarea, .detail label input, #credentials input { display: block; margin-top: 6px; font-weight: 400; }
 #credentials input + label { margin-top: 10px; }
 .detail textarea { resize: vertical; }
-.detail .start-date { max-width: 200px; margin-bottom: 16px; }
 .entry { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
 .entry-fields { display: grid; gap: 8px; }
 .entry a { color: var(--accent); grid-column: 1; overflow-wrap: anywhere; }
+.note-caption { display: block; margin-bottom: 6px; font-weight: 600; }
+.note-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  background: #f1f3f2;
+}
+.note-tool { min-width: 30px; padding: 4px 7px; border-color: transparent; border-radius: 4px; background: transparent; color: #25463a; font-size: .82rem; }
+.note-tool:hover { background: #dce9e0; }
+.note-tool[aria-label="Italic"] { font-style: italic; }
+.note-tool[aria-label="Underline"] { text-decoration: underline; }
+.note-body { min-height: 9rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 0 0 7px 7px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-body :is(ol, ul) { margin: 0; padding-inline-start: 24px; }
 .danger { color: #943327; }
 .detail > .danger { margin-top: 26px; }
 dialog { border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(440px, calc(100% - 32px)); color: inherit; }
