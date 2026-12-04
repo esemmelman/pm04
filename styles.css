@@ -190,6 +190,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
   max-width: 100%;
   max-height: calc(100dvh - 100px);
   overflow: auto;
+  overflow-anchor: none;
   border: 1px solid var(--gantt-grid-line);
 }
 .gantt-timeline {
@@ -277,7 +278,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 .gantt-bar {
   position: absolute;
   inset-block: 0;
-  left: calc(var(--task-offset) * var(--gantt-day-width));
+  left: calc((var(--task-offset) + var(--gantt-origin-shift)) * var(--gantt-day-width));
   width: var(--gantt-day-width);
   background: #b7474f;
   cursor: ew-resize;
@@ -290,7 +291,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  left: calc(var(--due-offset) * var(--gantt-day-width));
+  left: calc((var(--due-offset) + var(--gantt-origin-shift)) * var(--gantt-day-width));
   width: var(--gantt-day-width);
   pointer-events: none;
 }

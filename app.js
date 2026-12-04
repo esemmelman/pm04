@@ -687,8 +687,7 @@ function detail(item, path) {
   return page;
 }
 
-function enableGanttDrag(track, bar, { first, days, task, changeDue, projectId, countdown }) {
-  const day = 86400000;
+function enableGanttDrag(track, bar, { axis, task, changeDue, projectId, countdown }) {
   const originalOffset = bar.style.getPropertyValue("--task-offset");
   let press;
   let drag;
@@ -700,15 +699,13 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue, projectId, 
   }
 
   function preview(x) {
-    const bounds = track.getBoundingClientRect();
-    const width = bounds.width / days;
     const visible = drag.scroller.getBoundingClientRect();
     const frozenWidth = track.previousElementSibling.getBoundingClientRect().width;
     const position = Math.min(visible.right - 1, Math.max(visible.left + frozenWidth, x));
-    const offset = Math.max(0, Math.min(days - 1, Math.floor((position - bounds.left) / width)));
-    drag.offset = offset;
-    bar.style.setProperty("--task-offset", offset);
-    countdown.show(projectId, offset, x, drag.y);
+    const index = Math.max(0, Math.min(axis.days - 1, axis.indexAt(track, position)));
+    drag.date = axis.dateAt(index);
+    bar.style.setProperty("--task-offset", axis.offsetAt(index));
+    countdown.show(projectId, drag.date, x, drag.y);
   }
 
   function edgeScroll() {
@@ -719,11 +716,7 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue, projectId, 
     const { left, right } = drag.scroller.getBoundingClientRect();
     const labelWidth = track.previousElementSibling.getBoundingClientRect().width;
     const direction = drag.x >= right - 22 ? 1 : drag.x <= left + labelWidth + 22 ? -1 : 0;
-    if (direction) {
-      const before = drag.scroller.scrollLeft;
-      drag.scroller.scrollLeft += direction * 8;
-      if (drag.scroller.scrollLeft !== before) preview(drag.x);
-    }
+    if (direction && axis.scroll(drag.scroller, direction * 8)) preview(drag.x);
     drag.frame = requestAnimationFrame(edgeScroll);
   }
 
@@ -736,13 +729,13 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue, projectId, 
 
   function finish(drop) {
     if (!drag) return;
-    const { offset, frame } = drag;
+    const { date, frame } = drag;
     drag = undefined;
     cancelAnimationFrame(frame);
     delete track.dataset.ganttDragging;
     countdown.hide();
     ignoreClickUntil = performance.now() + 350;
-    const due = drop && offset !== undefined ? new Date(first + offset * day).toISOString().slice(0, 10) : task.due;
+    const due = drop && date !== undefined ? new Date(date).toISOString().slice(0, 10) : task.due;
     if (due !== task.due) {
       setTimeout(() => changeDue(due), 0);
     } else {
@@ -795,8 +788,7 @@ function ganttDaysThatFit() {
   return Math.max(7, Math.floor(available / dayWidth));
 }
 
-function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
-  const dates = timeline.querySelectorAll(".gantt-date");
+function enableGanttTaskDrag(timeline, rows, { all, axis, countdown }) {
   const dateMarker = node("div", { className: "gantt-drop-column", hidden: true, ariaHidden: "true" });
   timeline.append(dateMarker);
   let source;
@@ -806,26 +798,26 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
 
   function clearTarget() {
     if (target?.row) delete target.row.dataset.ganttDrop;
-    if (target?.dateIndex !== undefined) delete dates[target.dateIndex].dataset.ganttDateDrop;
+    if (target?.header) delete target.header.dataset.ganttDateDrop;
     dateMarker.hidden = true;
     target = undefined;
   }
 
   function mark(element, x, y) {
     clearTarget();
-    const axis = element?.closest(".gantt-track, .gantt-ticks");
-    if (axis) {
-      const bounds = axis.getBoundingClientRect();
-      const dateIndex = Math.floor((x - bounds.left) / (bounds.width / days));
-      if (dateIndex < 0 || dateIndex >= days) {
+    const track = element?.closest(".gantt-track, .gantt-ticks");
+    if (track) {
+      const dateIndex = axis.indexAt(track, x);
+      const header = axis.headers[dateIndex];
+      if (!header) {
         countdown.hide();
         return false;
       }
-      dates[dateIndex].dataset.ganttDateDrop = "";
+      header.dataset.ganttDateDrop = "";
       dateMarker.style.setProperty("--drop-column", dateIndex);
       dateMarker.hidden = false;
-      target = { dateIndex };
-      countdown.show(source.id, dateIndex, x, y);
+      target = { date: axis.dateAt(dateIndex), header };
+      countdown.show(source.id, target.date, x, y);
       return true;
     }
     countdown.hide();
@@ -849,9 +841,10 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
     const axisStart = timeline.querySelector(".gantt-header > :first-child").getBoundingClientRect().right;
     const x = point.x >= right - 22 ? 8 : point.x >= axisStart && point.x <= axisStart + 22 ? -8 : 0;
     const y = point.y >= bottom - 22 ? 6 : point.y <= top + 22 ? -6 : 0;
-    const { scrollLeft, scrollTop } = scroller;
-    if (x || y) scroller.scrollBy(x, y);
-    if (scroller.scrollLeft !== scrollLeft || scroller.scrollTop !== scrollTop) {
+    const horizontal = x && axis.scroll(scroller, x);
+    const { scrollTop } = scroller;
+    if (y) scroller.scrollTop += y;
+    if (horizontal || scroller.scrollTop !== scrollTop) {
       mark(document.elementFromPoint(point.x, point.y), point.x, point.y);
     }
     scrollFrame = requestAnimationFrame(edgeScroll);
@@ -871,9 +864,9 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
   function finish(drop) {
     if (!source) return;
     let changed = false;
-    if (drop && target?.dateIndex !== undefined) {
+    if (drop && target?.date !== undefined) {
       const task = workspace.projects[source.id]?.tasks[source.taskId];
-      const date = new Date(first + target.dateIndex * 86400000).toISOString().slice(0, 10);
+      const date = new Date(target.date).toISOString().slice(0, 10);
       if (task && task.due !== date) {
         edit(["projects", source.id, "tasks", source.taskId, "due"], date);
         changed = true;
@@ -900,6 +893,9 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
   };
   timeline.ondragleave = (event) => {
     if (timeline.contains(event.relatedTarget)) return;
+    const bounds = timeline.parentElement.getBoundingClientRect();
+    if (event.clientX >= bounds.left && event.clientX < bounds.right &&
+      event.clientY >= bounds.top && event.clientY < bounds.bottom) return;
     clearTarget();
     countdown.hide();
     cancelAnimationFrame(scrollFrame);
@@ -946,13 +942,13 @@ function gantt(projects, all) {
   const preview = node("output", { className: "gantt-drag-days", hidden: true, ariaLabel: "Days until the project's latest due date" });
   chart.append(preview);
   const countdown = {
-    show(projectId, offset, x, y) {
+    show(projectId, date, x, y) {
       const latest = latestByProject.get(projectId);
       if (latest === undefined) {
         preview.hidden = true;
         return;
       }
-      const count = String((latest - first) / day - offset);
+      const count = String((latest - date) / day);
       if (preview.value !== count) preview.value = count;
       preview.hidden = false;
       preview.style.left = Math.max(4, Math.min(x + 12, document.documentElement.clientWidth - preview.offsetWidth - 4)) + "px";
@@ -970,31 +966,65 @@ function gantt(projects, all) {
     const parts = dateFormat.formatToParts(date);
     return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
   };
-  function dateHeader() {
-    const ticks = node("div", { className: "gantt-ticks" });
-    for (let index = 0; index < days; index++) {
-      const date = new Date(first + index * day);
+  const ticks = node("div", { className: "gantt-ticks" });
+  const timeline = node("div", { className: "gantt-timeline" },
+    node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
+  const axis = {
+    first, days, headers: [],
+    dateAt(index) {
+      return this.first + index * day;
+    },
+    offsetAt(index) {
+      return (this.dateAt(index) - first) / day;
+    },
+    indexAt(track, x) {
+      const bounds = track.getBoundingClientRect();
+      return Math.floor((x - bounds.left) / (bounds.width / this.days));
+    },
+    scroll(scroller, step) {
+      const before = scroller.scrollLeft;
+      const atEdge = step < 0 ? before <= 1 : before + scroller.clientWidth >= scroller.scrollWidth - 1;
+      if (atEdge) {
+        const addedDays = 28;
+        const dayWidth = this.headers[0].getBoundingClientRect().width;
+        this.days += addedDays;
+        if (step < 0) this.first -= addedDays * day;
+        drawDates();
+        if (step < 0) scroller.scrollLeft = before + addedDays * dayWidth;
+      }
+      scroller.scrollLeft += step;
+      return atEdge || scroller.scrollLeft !== before;
+    }
+  };
+  function drawDates() {
+    const cells = document.createDocumentFragment();
+    axis.headers = [];
+    for (let index = 0; index < axis.days; index++) {
+      const date = new Date(axis.dateAt(index));
       const caption = formattedDate(date);
       const weekDay = date.getUTCDay();
       if (!index || date.getUTCDate() === 1) {
         const nextMonth = new Date(date);
         nextMonth.setUTCMonth(date.getUTCMonth() + 1, 1);
-        const count = Math.min(days - index, (nextMonth - date) / day);
+        const count = Math.min(axis.days - index, (nextMonth - date) / day);
         const band = node("div", { className: "gantt-month" }, node("span", {}, monthFormat.format(date)));
         band.style.gridColumn = (index + 1) + " / span " + count;
-        ticks.append(band);
+        cells.append(band);
       }
       const header = label(node("div", {
         className: "gantt-date" + (weekDay === 0 || weekDay === 6 ? " weekend" : ""), title: caption, role: "group"
       }, node("span", {}, String(date.getUTCDate())), node("span", {}, "SMTWTFS"[weekDay])), caption);
       header.style.gridColumn = String(index + 1);
-      ticks.append(header);
+      cells.append(header);
+      axis.headers.push(header);
     }
-    return node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks);
+    timeline.dataset.ganttFirst = axis.first;
+    timeline.style.setProperty("--gantt-days", axis.days);
+    timeline.style.setProperty("--gantt-origin-shift", (first - axis.first) / day);
+    timeline.style.setProperty("--weekend-phase", (new Date(axis.first).getUTCDay() + 1) % 7);
+    ticks.replaceChildren(cells);
   }
-  const timeline = node("div", { className: "gantt-timeline" }, dateHeader());
-  timeline.style.setProperty("--gantt-days", days);
-  timeline.style.setProperty("--weekend-phase", (new Date(first).getUTCDay() + 1) % 7);
+  drawDates();
   if (!tasks.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
   const dragRows = new Map();
   for (const { id, taskId, task, projectName, dueDay } of tasks) {
@@ -1009,7 +1039,7 @@ function gantt(projects, all) {
       const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
       bar.style.setProperty("--task-offset", offset);
       cell.append(bar);
-      enableGanttDrag(cell, bar, { first, days, task, changeDue, projectId: id, countdown });
+      enableGanttDrag(cell, bar, { axis, task, changeDue, projectId: id, countdown });
     } else {
       cell.append(node("span", { className: "gantt-empty" }, "No dates"));
     }
@@ -1019,9 +1049,8 @@ function gantt(projects, all) {
     cell.append(dueCell);
     cell.onclick = (event) => {
       if (event.target === due) return;
-      const bounds = cell.getBoundingClientRect();
-      const offset = Math.floor((event.clientX - bounds.left) / (bounds.width / days));
-      if (offset >= 0 && offset < days) dueCell.style.setProperty("--due-offset", offset);
+      const index = axis.indexAt(cell, event.clientX);
+      if (index >= 0 && index < axis.days) dueCell.style.setProperty("--due-offset", axis.offsetAt(index));
       due.click();
     };
     const projectText = all ? " (" + projectName + ")" : "";
@@ -1035,7 +1064,7 @@ function gantt(projects, all) {
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
   }
-  enableGanttTaskDrag(timeline, dragRows, { all, first, days, countdown });
+  enableGanttTaskDrag(timeline, dragRows, { all, axis, countdown });
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
 }
@@ -1149,7 +1178,12 @@ function render() {
   needsRender = false;
   const previous = $("view").querySelector(".projects");
   if (previous) projectScroll = previous.scrollLeft;
-  const { scrollLeft: ganttLeft = 0, scrollTop: ganttTop = 0 } = $("view").querySelector(".gantt-scroll") || {};
+  const previousGantt = $("view").querySelector(".gantt-scroll");
+  const ganttTop = previousGantt?.scrollTop || 0;
+  const dayWidth = previousGantt?.querySelector(".gantt-date").getBoundingClientRect().width;
+  const visibleDay = dayWidth
+    ? Number(previousGantt.firstElementChild.dataset.ganttFirst) + previousGantt.scrollLeft / dayWidth * 86400000
+    : null;
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
@@ -1172,7 +1206,11 @@ function render() {
   const strip = view.querySelector(".projects");
   if (strip) strip.scrollLeft = projectScroll;
   const chart = view.querySelector(".gantt-scroll");
-  if (chart) chart.scrollTo(ganttLeft, ganttTop);
+  if (chart && visibleDay !== null) {
+    const newFirst = Number(chart.firstElementChild.dataset.ganttFirst);
+    const newDayWidth = chart.querySelector(".gantt-date").getBoundingClientRect().width;
+    chart.scrollTo((visibleDay - newFirst) / 86400000 * newDayWidth, ganttTop);
+  }
 }
 
 function showSyncControls() {
