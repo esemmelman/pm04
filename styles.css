@@ -45,11 +45,12 @@ th:first-child { width: 27px; }
 th:nth-child(3) { width: 81px; }
 th:last-child { width: 56px; }
 td { height: 22px; font-size: .8rem; }
+tbody tr:not(.new-task-row) td { font-weight: 700; }
 td:last-child { font-variant-numeric: tabular-nums; }
 td a { display: block; color: inherit; overflow-wrap: anywhere; text-decoration: none; }
 td a:hover { color: var(--accent); }
 tr.done td a { color: #68736d; }
-tr.overdue td:last-child { color: #a63327; font-weight: 600; }
+tr.overdue td:last-child { color: #a63327; }
 input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); vertical-align: middle; cursor: pointer; }
 .date { position: relative; display: flex; align-items: center; justify-content: center; min-height: 18px; white-space: nowrap; }
 .date input { position: absolute; inset: 0; opacity: 0; color: inherit; width: 100%; cursor: pointer; }
