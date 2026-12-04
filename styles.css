@@ -26,6 +26,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .secondary { background: #fff; color: #25463a; border-color: var(--line); }
 .secondary:hover { background: #e9f1ea; }
 .projects {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 100%;
@@ -33,6 +34,15 @@ button:disabled { opacity: .55; cursor: wait; }
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-color: #929d97 #f1f3f2;
+}
+.projects[data-return-project]::after {
+  content: "";
+  position: absolute;
+  left: var(--project-scroll-end, 0px);
+  top: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
 .project { position: relative; min-width: 0; scroll-snap-align: start; }
 .project[data-project-reorderable] .project-head { cursor: grab; user-select: none; -webkit-touch-callout: none; }
@@ -199,7 +209,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 }
 .gantt-row { display: grid; grid-template-columns: var(--gantt-task-width) 1fr; border-bottom: 1px solid var(--gantt-grid-line); }
 .gantt-row > :first-child { position: sticky; left: 0; z-index: 3; padding: 6px 8px; overflow-wrap: anywhere; background: #fff; border-right: 1px solid var(--gantt-grid-line); }
-.gantt-row > .gantt-task { display: flex; align-items: center; gap: .3em; padding-block: 2px; line-height: 1.2; }
+.gantt-row > .gantt-task { display: flex; align-items: center; gap: .3em; padding-block: 2px; line-height: 1.2; font-weight: 700; }
 .gantt-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gantt-task a { text-decoration: none; }
 .gantt-task-edit { padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--accent); font: inherit; }
@@ -221,7 +231,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 }
 .gantt-date[data-gantt-date-drop] { box-shadow: inset 0 0 0 2px var(--accent); }
 .gantt-days-left { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.gantt-project-gap { flex-shrink: 0; margin-inline-start: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.gantt-project-gap { flex-shrink: 0; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .gantt-drag-days:not([hidden]) {
   position: fixed;
   z-index: 10;

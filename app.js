@@ -437,7 +437,7 @@ function projectCard(id, project, onNamed) {
   const heading = node("div", { className: "project-head" },
     button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"),
     node("h2", {}, title),
-    button("Gantt All", () => { location.hash = "gantt/all"; }, "gantt-button"));
+    button("Gantt All", () => { location.hash = "gantt/all/" + id; }, "gantt-button"));
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
   sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
@@ -943,11 +943,11 @@ function enableGanttTaskDrag(timeline, rows, { all, axis, countdown }) {
   }
 }
 
-function gantt(projects, all) {
+function gantt(projects, all, returnProjectId) {
   const day = 86400000;
   const tasks = ganttTasks(workspace, projects, all);
   const chart = node("article", { className: "gantt-view" },
-    node("a", { href: "#" }, "← Projects"),
+    node("a", { href: returnProjectId ? "#projects/" + returnProjectId : "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
   const dated = tasks.filter((row) => Number.isFinite(row.dueDay));
   const latestByProject = new Map();
@@ -1191,6 +1191,7 @@ function projectBoard(projects) {
       strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
     }, "project-page"), project.title || "Project " + (index + 1));
     cards.set(id, card);
+    card.dataset.projectId = id;
     if (activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id);
     strip.append(card);
     nav.append(control);
@@ -1205,6 +1206,11 @@ function projectBoard(projects) {
   return node("div", { className: "project-board" }, strip, nav);
 }
 
+function projectStartOffset(strip, id) {
+  const card = Array.from(strip?.children || []).find((element) => element.dataset.projectId === id);
+  return card ? card.offsetLeft - strip.firstElementChild.offsetLeft : null;
+}
+
 function render() {
   needsRender = false;
   const previous = $("view").querySelector(".projects");
@@ -1216,6 +1222,10 @@ function render() {
     ? Number(previousGantt.firstElementChild.dataset.ganttFirst) + previousGantt.scrollLeft / dayWidth * 86400000
     : null;
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
+  const returnProject = route === "projects" ? projectId : null;
+  const previousStart = returnProject ? projectStartOffset(previous, returnProject) : null;
+  const alignProject = returnProject && (previous?.dataset.returnProject !== returnProject ||
+    previousStart === null || Math.abs(projectScroll - previousStart) < 1);
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
   const projects = projectEntries(workspace);
@@ -1228,16 +1238,26 @@ function render() {
   } else if (editableProject) {
     view = detail(editableProject[1], ["projects", projectId]);
   } else if (route === "gantt" && projectId === "all") {
-    ({ chart: view, fit: fitGantt } = gantt(projects.filter(([, item]) => !isBlankProject(item)), true));
+    ({ chart: view, fit: fitGantt } = gantt(projects.filter(([, item]) => !isBlankProject(item)), true, chartProject?.[0]));
   } else if (route === "gantt" && projectId === "project" && chartProject) {
-    ({ chart: view, fit: fitGantt } = gantt([chartProject], false));
+    ({ chart: view, fit: fitGantt } = gantt([chartProject], false, chartProject[0]));
   } else {
     view = projectBoard(projects);
   }
   $("view").replaceChildren(view);
   fitGantt?.();
   const strip = view.querySelector(".projects");
-  if (strip) strip.scrollLeft = projectScroll;
+  if (strip) {
+    const start = returnProject ? projectStartOffset(strip, returnProject) : null;
+    if (start !== null) {
+      strip.dataset.returnProject = returnProject;
+      if (start + strip.clientWidth > strip.scrollWidth) {
+        strip.style.setProperty("--project-scroll-end", (start + strip.clientWidth - 1) + "px");
+      }
+      if (alignProject) projectScroll = start;
+    }
+    strip.scrollLeft = projectScroll;
+  }
   const chart = view.querySelector(".gantt-scroll");
   if (chart && visibleDay !== null) {
     const newFirst = Number(chart.firstElementChild.dataset.ganttFirst);
