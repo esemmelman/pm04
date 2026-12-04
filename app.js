@@ -747,6 +747,7 @@ function gantt(projects, all) {
   const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.end), first) + 7 * day : first;
   const days = Math.max(7, (last - first) / day + 1);
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
+  const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
     const parts = dateFormat.formatToParts(date);
     return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
@@ -761,8 +762,7 @@ function gantt(projects, all) {
         const nextMonth = new Date(date);
         nextMonth.setUTCMonth(date.getUTCMonth() + 1, 1);
         const count = Math.min(days - index, (nextMonth - date) / day);
-        const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-        const band = node("div", { className: "gantt-month" }, node("span", {}, month));
+        const band = node("div", { className: "gantt-month" }, node("span", {}, monthFormat.format(date)));
         band.style.gridColumn = (index + 1) + " / span " + count;
         ticks.append(band);
       }
