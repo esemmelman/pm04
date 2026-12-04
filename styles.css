@@ -32,6 +32,16 @@ button:disabled { opacity: .55; cursor: wait; }
   scrollbar-color: #929d97 #f1f3f2;
 }
 .project { position: relative; min-width: 0; scroll-snap-align: start; }
+.project-pages { display: flex; justify-content: center; }
+.project-page { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
+.project-page:hover { background: transparent; }
+.project-page::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border: 1px solid var(--accent); border-radius: 50%; }
+.project-page[aria-current="true"]::after { background: var(--accent); }
+@media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+  main:has(.projects) { width: min(840px, 100%); }
+  .projects { grid-auto-columns: calc((100% - 9px) / 2); }
+  .project-pages { display: none; }
+}
 .project + .project::before {
   content: "";
   position: absolute;
@@ -119,19 +129,19 @@ dialog .actions { margin-top: 14px; flex-wrap: wrap; }
 .gantt-view h2 { margin: 10px 0; }
 .gantt-view a { color: var(--accent); }
 .gantt-scroll { overflow-x: auto; border: 1px solid var(--line); }
-.gantt-timeline { min-width: 620px; font-size: .81rem; }
+.gantt-timeline { min-width: 760px; font-size: .81rem; }
 .gantt-timeline h3 { margin: 0; padding: 6px 8px; background: #245b43; color: white; }
 .gantt-row { display: grid; grid-template-columns: minmax(150px, 28%) 1fr; border-bottom: 1px solid var(--line); }
 .gantt-row > :first-child { padding: 6px 8px; overflow-wrap: anywhere; }
 .gantt-header { background: #fff7d6; font-weight: 700; }
 .gantt-ticks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; }
-.gantt-ticks span { padding-left: 3px; white-space: nowrap; }
+.gantt-ticks span { text-align: center; white-space: nowrap; }
 .gantt-track {
   position: relative;
   min-height: 27px;
   background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 7));
 }
 .gantt-bar { position: absolute; top: 50%; height: 10px; min-width: 2px; transform: translateY(-50%); border-radius: 2px; background: var(--accent); }
-.gantt-bar.milestone { width: 9px; height: 9px; transform: translateY(-50%) rotate(45deg); }
+.gantt-bar.milestone { width: 9px; height: 9px; transform: translate(-50%, -50%) rotate(45deg); }
 .gantt-bar.done { background: #68736d; }
 .gantt-empty { display: block; margin: 0; padding: 6px 8px; color: #52675f; }

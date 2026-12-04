@@ -365,13 +365,13 @@ function gantt(projects, all) {
   const step = Math.ceil(span / 7);
   const range = step * 7 * day;
   const ticks = node("div", { className: "gantt-ticks" });
-  const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+  const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
+  const formattedDate = (date) => {
+    const parts = dateFormat.formatToParts(date);
+    return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
+  };
   if (dated.length) {
-    const multipleYears = new Date(first).getUTCFullYear() !== new Date(first + 6 * step * day).getUTCFullYear();
-    const dateLabel = new Intl.DateTimeFormat(undefined, {
-      month: "short", day: "numeric", year: multipleYears ? "2-digit" : undefined, timeZone: "UTC"
-    });
-    for (let index = 0; index < 7; index++) ticks.append(node("span", {}, dateLabel.format(first + index * step * day)));
+    for (let index = 0; index < 7; index++) ticks.append(node("span", {}, formattedDate(first + index * step * day)));
   }
   const timeline = node("div", { className: "gantt-timeline" },
     node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
@@ -381,10 +381,12 @@ function gantt(projects, all) {
     for (const { id, taskId, task, start, end } of group.rows) {
       const cell = node("div", { className: "gantt-track" });
       if (Number.isFinite(end)) {
-        const summary = start === end ? fullDate.format(end) : fullDate.format(start) + " – " + fullDate.format(end);
-        const bar = node("span", { className: "gantt-bar" + (task.complete ? " done" : "") + (start === end ? " milestone" : ""), title: summary });
-        bar.style.left = ((start - first) / range * 100) + "%";
-        if (start !== end) bar.style.width = ((end - start + day) / range * 100) + "%";
+        const milestone = start === end;
+        const summary = milestone ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
+        const bar = node("span", { className: "gantt-bar" + (task.complete ? " done" : "") + (milestone ? " milestone" : ""), title: summary });
+        const offset = milestone ? (Math.floor((start - first) / (step * day)) + 0.5) / 7 : (start - first) / range;
+        bar.style.left = (offset * 100) + "%";
+        if (!milestone) bar.style.width = ((end - start + day) / range * 100) + "%";
         bar.setAttribute("role", "img");
         bar.setAttribute("aria-label", summary);
         cell.append(bar);
@@ -397,6 +399,23 @@ function gantt(projects, all) {
   }
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
+}
+
+function projectBoard(projects) {
+  const cards = projects.map(([id, project], index) => projectCard(id, project, index === 0));
+  const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }, ...cards), "Projects");
+  const controls = projects.map(([, project], index) => label(
+    button("", () => { strip.scrollLeft = cards[index].offsetLeft - cards[0].offsetLeft; }, "project-page"),
+    project.title || "Project " + (index + 1)
+  ));
+  const updatePage = () => {
+    const selected = Math.round(strip.scrollLeft / (strip.clientWidth + 9));
+    controls.forEach((control, index) => control.setAttribute("aria-current", String(selected === index)));
+  };
+  strip.addEventListener("scroll", updatePage, { passive: true });
+  controls[0]?.setAttribute("aria-current", "true");
+  return node("div", { className: "project-board" }, strip,
+    label(node("nav", { className: "project-pages" }, ...controls), "Choose project"));
 }
 
 function render() {
@@ -415,11 +434,11 @@ function render() {
   } else if (route === "gantt" && projectId === "project" && Object.hasOwn(workspace.projects, taskId)) {
     view = gantt([[taskId, workspace.projects[taskId]]], false);
   } else {
-    view = label(node("div", { className: "projects", tabIndex: 0, role: "region" },
-      ...projects.map(([id, value], index) => projectCard(id, value, index === 0))), "Projects");
+    view = projectBoard(projects);
   }
   $("view").replaceChildren(view);
-  if (view.classList.contains("projects")) view.scrollLeft = projectScroll;
+  const strip = view.querySelector(".projects");
+  if (strip) strip.scrollLeft = projectScroll;
 }
 
 async function request(credentials, method = "GET", body) {
@@ -484,6 +503,7 @@ async function sync(credentials = token) {
 function navigate() {
   render();
   if (location.hash === "#sync") {
+    $("export-pending").hidden = !pending.length;
     $("disconnect").disabled = syncing || !token;
     if (!$("settings").open) $("settings").showModal();
     if (token) sync();
@@ -491,6 +511,12 @@ function navigate() {
     $("settings").close();
   }
 }
+$("export-pending").onclick = () => {
+  const file = new Blob([JSON.stringify(pending)], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  node("a", { href: url, download: "pm04-unsynced-changes.json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 $("connect").onsubmit = async (event) => {
   event.preventDefault();
   const credentials = $("token").value.trim();
