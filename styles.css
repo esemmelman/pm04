@@ -35,7 +35,7 @@ button:disabled { opacity: .55; cursor: wait; }
 }
 .detail { background: white; border: 1px solid var(--line); border-radius: 12px; }
 .project-head { background: #245b43; color: white; border: 1px solid #929d97; border-bottom: 0; }
-.project-title { display: block; height: 25px; font-size: .9rem; padding: 1px 4px; }
+.project-title { display: block; height: 25px; font-size: .9rem; padding: 1px 4px; text-align: center; }
 .project-title::placeholder { color: #e2eee6; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
