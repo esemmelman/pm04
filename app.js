@@ -68,7 +68,11 @@ function projectEntries(target) {
   return [...entries, ["project-" + (lastNumber + 1), blankProject()]];
 }
 
-function apply(target, { path, value, move, projectMove }) {
+function apply(target, { path, value, move, projectMove, ganttMove }) {
+  if (ganttMove) {
+    moveGanttTask(target, ganttMove);
+    return;
+  }
   if (projectMove) {
     const { id, anchor, after } = projectMove;
     const ids = orderedProjectIds(target);
@@ -192,6 +196,49 @@ function moveTask(target, { from, taskId, to, anchor, after }) {
     if (source.order) source.order = source.order.filter((id) => id !== taskId);
   }
   destination.order = order;
+}
+
+function ganttTasks(target, projects, all) {
+  const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => ({
+    id, taskId, task, key: id + "/" + taskId, projectName: project.title || "Untitled project", dueDay: Date.parse(task.due)
+  }))).sort((a, b) => compareDueDates(a.task, b.task));
+  if (!all || !target.ganttOrder) return tasks;
+  const days = new Map();
+  for (const row of tasks) {
+    if (!days.has(row.task.due)) days.set(row.task.due, []);
+    days.get(row.task.due).push(row);
+  }
+  return Array.from(days).flatMap(([due, rows]) => {
+    const order = target.ganttOrder[due];
+    if (!order) return rows;
+    const positions = new Map(order.map((key, index) => [key, index]));
+    const byProject = new Map();
+    for (const row of rows) {
+      if (!byProject.has(row.id)) byProject.set(row.id, []);
+      byProject.get(row.id).push(row);
+    }
+    // The combined chart remembers project interleaving. Each project's own task order still applies.
+    return rows.sort((a, b) => (positions.get(a.key) ?? Infinity) - (positions.get(b.key) ?? Infinity) || 0)
+      .map((row) => byProject.get(row.id).shift());
+  });
+}
+
+function moveGanttTask(target, { from, taskId, to, anchor, after }) {
+  const due = target.projects[from]?.tasks[taskId]?.due;
+  if (!due || due !== target.projects[to]?.tasks[anchor]?.due || (from === to && taskId === anchor)) return;
+  const sameDay = ganttTasks(target, projectEntries(target), true).filter((row) => row.task.due === due);
+  const index = sameDay.findIndex((row) => row.id === from && row.taskId === taskId);
+  if (index < 0) return;
+  const [moved] = sameDay.splice(index, 1);
+  const anchorIndex = sameDay.findIndex((row) => row.id === to && row.taskId === anchor);
+  if (anchorIndex < 0) return;
+  sameDay.splice(anchorIndex + Number(after), 0, moved);
+  (target.ganttOrder ||= {})[due] = sameDay.map((row) => row.key);
+  const projectRows = sameDay.filter((row) => row.id === from);
+  const projectIndex = projectRows.indexOf(moved);
+  const next = projectRows[projectIndex + 1];
+  const neighbor = next || projectRows[projectIndex - 1];
+  if (neighbor) moveTask(target, { from, taskId, to: from, anchor: neighbor.taskId, after: !next });
 }
 
 function enableTouchDrag(surface, { canStart = () => true, arm, move, finish }) {
@@ -741,11 +788,82 @@ function ganttDaysThatFit() {
   return Math.max(7, Math.floor(available / dayWidth));
 }
 
+function enableGanttRowReorder(rows, all) {
+  const countByDate = new Map();
+  for (const { due } of rows.values()) countByDate.set(due, (countByDate.get(due) || 0) + 1);
+  let source;
+  let target;
+
+  function clearTarget() {
+    if (target) delete target.row.dataset.ganttDrop;
+    target = undefined;
+  }
+
+  function mark(row, y) {
+    clearTarget();
+    const task = rows.get(row);
+    if (!source || !task || row === source.row || task.due !== source.due) return false;
+    const bounds = row.getBoundingClientRect();
+    const after = y >= bounds.top + bounds.height / 2;
+    row.dataset.ganttDrop = after ? "after" : "before";
+    target = { ...task, row, after };
+    return true;
+  }
+
+  function begin(row, task) {
+    source = { ...task, row };
+    row.dataset.ganttRowDragging = "";
+  }
+
+  function finish(drop) {
+    if (!source) return;
+    const move = drop && target && {
+      from: source.id, taskId: source.taskId, to: target.id, anchor: target.taskId, after: target.after
+    };
+    delete source.row.dataset.ganttRowDragging;
+    source = undefined;
+    clearTarget();
+    if (move) saveOperation(all ? { ganttMove: move } : { move });
+    if (move || needsRender) render();
+  }
+
+  for (const [row, task] of rows) {
+    if (!task.due || countByDate.get(task.due) < 2) continue;
+    const name = row.querySelector(".gantt-task");
+    name.classList.add("gantt-reorderable");
+    name.draggable = !touchLayout.matches;
+    name.ondragstart = (event) => {
+      begin(row, task);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", name.textContent);
+    };
+    name.ondragend = () => finish(false);
+    row.ondragover = (event) => {
+      if (!mark(row, event.clientY)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    };
+    row.ondragleave = (event) => {
+      if (target?.row === row && !row.contains(event.relatedTarget)) clearTarget();
+    };
+    row.ondrop = (event) => {
+      if (target?.row !== row) return;
+      event.preventDefault();
+      finish(true);
+    };
+    if (touchLayout.matches) {
+      enableTouchDrag(name, {
+        arm: () => begin(row, task),
+        move: ({ clientX, clientY }) => mark(document.elementFromPoint(clientX, clientY)?.closest(".gantt-row"), clientY),
+        finish
+      });
+    }
+  }
+}
+
 function gantt(projects, all) {
   const day = 86400000;
-  const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => ({
-    id, taskId, task, projectName: project.title || "Untitled project", dueDay: Date.parse(task.due)
-  }))).sort((a, b) => compareDueDates(a.task, b.task));
+  const tasks = ganttTasks(workspace, projects, all);
   const chart = node("article", { className: "gantt-view" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
@@ -786,6 +904,7 @@ function gantt(projects, all) {
   timeline.style.setProperty("--gantt-days", days);
   timeline.style.setProperty("--weekend-phase", (new Date(first).getUTCDay() + 1) % 7);
   if (!tasks.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
+  const dragRows = new Map();
   for (const { id, taskId, task, projectName, dueDay } of tasks) {
     const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
     const changeDue = (value) => {
@@ -814,12 +933,17 @@ function gantt(projects, all) {
       due.click();
     };
     const projectText = all ? " (" + projectName + ")" : "";
+    const href = "#task/" + id + "/" + taskId;
+    const name = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "gantt-task-edit")
+      : node("a", { href, draggable: false }, task.name);
     const taskLabel = node("div", { className: "gantt-task" },
-      node("span", { className: "gantt-task-name", title: task.name + projectText },
-        node("a", { href: "#task/" + id + "/" + taskId }, task.name), projectText),
+      node("span", { className: "gantt-task-name", title: task.name + projectText }, name, projectText),
       node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
-    timeline.append(node("div", { className: "gantt-row" }, taskLabel, cell));
+    const row = node("div", { className: "gantt-row" }, taskLabel, cell);
+    timeline.append(row);
+    dragRows.set(row, { id, taskId, due: task.due });
   }
+  enableGanttRowReorder(dragRows, all);
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
 }
@@ -978,7 +1102,7 @@ function editingView(element) {
 
 function refreshWorkspaceView() {
   const active = document.activeElement;
-  if ($("view").querySelector("[data-project-dragging], [data-task-dragging], [data-gantt-dragging]")) {
+  if ($("view").querySelector("[data-project-dragging], [data-task-dragging], [data-gantt-dragging], [data-gantt-row-dragging]")) {
     needsRender = true;
   } else if (active.matches(".new-task")) {
     const { id, selectionStart, selectionEnd } = active;
