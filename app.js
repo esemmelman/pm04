@@ -6,6 +6,7 @@ const cloud = window.supabase.createClient(
 );
 const cacheKey = "pm04.workspace";
 const projectOrder = ["sample", "empty"];
+const touchLayout = matchMedia("(hover: none)");
 const $ = (id) => document.getElementById(id);
 const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
 let workspace = saved?.workspace || {
@@ -184,20 +185,74 @@ function moveTask(target, { from, taskId, to, anchor, after }) {
   destination.order = order;
 }
 
+function enableTouchDrag(surface, { canStart = () => true, arm, move, finish }) {
+  let touch;
+  function clear() {
+    clearTimeout(touch?.timer);
+    touch = undefined;
+  }
+  surface.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1 || !canStart(event.target)) return;
+    const { clientX: x, clientY: y, identifier } = event.touches[0];
+    clear();
+    touch = { x, y, identifier, armed: false };
+    touch.timer = setTimeout(() => {
+      touch.armed = true;
+      arm();
+    }, 325);
+  }, { passive: true });
+  surface.addEventListener("touchmove", (event) => {
+    if (!touch) return;
+    const point = Array.from(event.touches).find(({ identifier }) => identifier === touch.identifier);
+    if (!point) return;
+    const dx = point.clientX - touch.x;
+    const dy = point.clientY - touch.y;
+    if (!touch.armed) {
+      if (Math.hypot(dx, dy) > 10) clear();
+      return;
+    }
+    if (event.cancelable) event.preventDefault();
+    move(point, dx, dy);
+  }, { passive: false });
+  surface.addEventListener("touchend", (event) => {
+    if (!touch || !Array.from(event.changedTouches).some(({ identifier }) => identifier === touch.identifier)) return;
+    const armed = touch.armed;
+    clear();
+    if (!armed) return;
+    if (event.cancelable) event.preventDefault();
+    finish(true);
+  }, { passive: false });
+  surface.addEventListener("touchcancel", () => {
+    const armed = touch?.armed;
+    clear();
+    if (armed) finish(false);
+  });
+  surface.addEventListener("contextmenu", (event) => {
+    if (touchLayout.matches && canStart(event.target)) event.preventDefault();
+  });
+}
+
+function taskDropPosition(source, row, projectId, anchor, clientY) {
+  const task = workspace.projects[source.from]?.tasks[source.taskId];
+  const destination = workspace.projects[projectId] || (!anchor && blankProject());
+  if (!canDrop(task, destination, source.taskId, anchor)) return null;
+  const bounds = row.getBoundingClientRect();
+  return anchor && clientY >= bounds.top + bounds.height / 2 ? "after" : "before";
+}
+
 function enableDrop(row, projectId, anchor) {
+  row.dataset.dropProject = projectId;
+  if (anchor) row.dataset.dropTask = anchor;
   row.ondragover = (event) => {
     if (!draggedTask) return;
-    const { from, taskId } = draggedTask;
-    const task = workspace.projects[from]?.tasks[taskId];
-    const destination = workspace.projects[projectId] || (!anchor && blankProject());
-    if (!canDrop(task, destination, taskId, anchor)) {
+    const position = taskDropPosition(draggedTask, row, projectId, anchor, event.clientY);
+    if (!position) {
       delete row.dataset.drop;
       return;
     }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    const bounds = row.getBoundingClientRect();
-    row.dataset.drop = anchor && event.clientY >= bounds.top + bounds.height / 2 ? "after" : "before";
+    row.dataset.drop = position;
   };
   row.ondragleave = (event) => {
     if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
@@ -211,6 +266,37 @@ function enableDrop(row, projectId, anchor) {
     draggedTask = undefined;
     render();
   };
+}
+
+function enableTaskTouch(link, sourceRow, source) {
+  let target;
+  enableTouchDrag(link, {
+    arm: () => { sourceRow.dataset.taskDragging = ""; },
+    move(point) {
+      if (target) delete target.row.dataset.drop;
+      target = undefined;
+      const row = document.elementFromPoint(point.clientX, point.clientY)?.closest("tr[data-drop-project]");
+      if (!row) return;
+      const { dropProject: to, dropTask: anchor } = row.dataset;
+      const position = taskDropPosition(source, row, to, anchor, point.clientY);
+      if (!position) return;
+      row.dataset.drop = position;
+      target = { row, to, anchor, after: position === "after" };
+    },
+    finish(drop) {
+      delete sourceRow.dataset.taskDragging;
+      if (target) {
+        delete target.row.dataset.drop;
+        if (drop) {
+          const { to, anchor, after } = target;
+          saveOperation({ move: { ...source, to, anchor, after } });
+        }
+        target = undefined;
+        if (drop) render();
+      }
+      if (needsRender) render();
+    }
+  });
 }
 
 function dateCell(value, caption, onChange, onKeydown) {
@@ -241,12 +327,14 @@ function dateCell(value, caption, onChange, onKeydown) {
 }
 
 function projectTitle(id, name, onNamed) {
-  const title = node("a", {
-    className: name ? "project-title" : "project-title untitled",
-    href: "#project/" + id,
+  const href = "#project/" + id;
+  const className = name ? "project-title" : "project-title untitled";
+  const title = touchLayout.matches ? button(name || "Project name", () => { location.hash = href; }, className)
+    : node("a", { className, href, draggable: false }, name || "Project name");
+  Object.assign(title, {
     draggable: false,
     title: name || "Name this project"
-  }, name || "Project name");
+  });
   if (!name) {
     title.onclick = (event) => {
       event.preventDefault();
@@ -309,10 +397,12 @@ function projectCard(id, project, onNamed) {
         render();
       }
     }), "Complete " + task.name);
-    const link = node("a", { href: "#task/" + id + "/" + taskId, draggable: false }, task.name);
+    const href = "#task/" + id + "/" + taskId;
+    const link = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "task-link")
+      : node("a", { href, className: "task-link", draggable: false }, task.name);
     const row = node("tr", {
       className: task.complete ? "done" : days < 0 ? "overdue" : "",
-      draggable: true,
+      draggable: !touchLayout.matches,
       ondragstart(event) {
         draggedTask = { from: id, taskId };
         event.dataTransfer.effectAllowed = "move";
@@ -330,6 +420,7 @@ function projectCard(id, project, onNamed) {
       node("td", {}, days === null ? "—" : String(days))
     );
     enableDrop(row, id, taskId);
+    if (touchLayout.matches) enableTaskTouch(link, row, { from: id, taskId });
     body.append(row);
   }
   const draft = taskDrafts.get(id) || { name: "", due: "" };
@@ -601,7 +692,8 @@ function projectBoard(projects) {
   }
 
   function enableProjectDrag(card, id) {
-    card.draggable = true;
+    card.dataset.projectReorderable = "";
+    card.draggable = !touchLayout.matches;
     card.ondragstart = (event) => {
       if (event.target !== card) return;
       sourceId = id;
@@ -631,45 +723,28 @@ function projectBoard(projects) {
     title.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
     const neighbor = (direction) => activeIds[activeIds.indexOf(id) + direction];
     heading.onkeydown = (event) => {
-      if (!event.target.matches("a.project-title") || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      if (!event.target.matches("a.project-title, button.project-title") ||
+        !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
       placeProject(id, neighbor(event.key === "ArrowLeft" ? -1 : 1));
     };
 
-    let touch;
-    heading.addEventListener("touchstart", (event) => {
-      if (event.touches.length !== 1 || event.target.closest("button, input")) return;
-      touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, time: performance.now() };
-    }, { passive: true });
-    heading.addEventListener("touchmove", (event) => {
-      if (!touch) return;
-      const { clientX, clientY } = event.touches[0];
-      const dx = clientX - touch.x;
-      const dy = clientY - touch.y;
-      if (!touch.dragging && Math.hypot(dx, dy) > 10) {
-        if (performance.now() - touch.time < 350 || Math.abs(dy) > Math.abs(dx)) {
-          touch = undefined;
-          return;
+    if (touchLayout.matches) {
+      let direction;
+      enableTouchDrag(heading, {
+        canStart: (target) => !target.closest(".gantt-button, input"),
+        arm: () => { card.dataset.projectDragging = ""; },
+        move(_point, dx, dy) {
+          direction = Math.abs(dx) >= 35 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : undefined;
+        },
+        finish(drop) {
+          delete card.dataset.projectDragging;
+          if (drop && direction) placeProject(id, neighbor(direction));
+          direction = undefined;
+          if (needsRender) render();
         }
-        touch.dragging = true;
-        card.dataset.projectDragging = "";
-      }
-      if (touch.dragging) {
-        event.preventDefault();
-        touch.dx = dx;
-      }
-    }, { passive: false });
-    heading.addEventListener("touchend", () => {
-      const dx = touch?.dx;
-      touch = undefined;
-      delete card.dataset.projectDragging;
-      if (Math.abs(dx) >= 35) placeProject(id, neighbor(Math.sign(dx)));
-    });
-    heading.addEventListener("touchcancel", () => {
-      touch = undefined;
-      delete card.dataset.projectDragging;
-    });
-    heading.oncontextmenu = (event) => { if (touch) event.preventDefault(); };
+      });
+    }
   }
 
   function appendProject([id, project], index) {
@@ -683,7 +758,7 @@ function projectBoard(projects) {
       if (activeIds.length > 1) {
         for (const key of activeIds) {
           const activeCard = cards.get(key);
-          if (!activeCard.draggable) enableProjectDrag(activeCard, key);
+          if (!activeCard.hasAttribute("data-project-reorderable")) enableProjectDrag(activeCard, key);
         }
         card.querySelector(".project-title").setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
       }
@@ -753,7 +828,9 @@ function editingView(element) {
 
 function refreshWorkspaceView() {
   const active = document.activeElement;
-  if (active.matches(".new-task")) {
+  if ($("view").querySelector("[data-project-dragging], [data-task-dragging]")) {
+    needsRender = true;
+  } else if (active.matches(".new-task")) {
     const { id, selectionStart, selectionEnd } = active;
     render();
     const input = $(id);
