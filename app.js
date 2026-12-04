@@ -5,6 +5,7 @@ const cloud = window.supabase.createClient(
   { auth: { storageKey: "pm04.supabase.session" } }
 );
 const cacheKey = "pm04.workspace";
+const projectOrder = ["sample", "empty"];
 const $ = (id) => document.getElementById(id);
 const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
 let workspace = saved?.workspace || {
@@ -504,7 +505,9 @@ function render() {
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
-  const projects = Object.entries(workspace.projects);
+  const projectIds = new Set([...projectOrder, ...Object.keys(workspace.projects)]);
+  const projects = [...projectIds].filter((id) => Object.hasOwn(workspace.projects, id))
+    .map((id) => [id, workspace.projects[id]]);
   let view;
   if (route === "task" && task) {
     view = detail(task, ["projects", projectId, "tasks", taskId]);
