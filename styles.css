@@ -184,13 +184,20 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 .gantt-view { padding-top: 12px; }
 .gantt-view h2 { margin: 10px 0; }
 .gantt-view a { color: var(--accent); }
-.gantt-scroll { width: fit-content; max-width: 100%; max-height: calc(100dvh - 100px); overflow: auto; border: 1px solid var(--line); }
+.gantt-scroll {
+  --gantt-grid-line: #929d97;
+  width: fit-content;
+  max-width: 100%;
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  border: 1px solid var(--gantt-grid-line);
+}
 .gantt-timeline {
   width: calc(var(--gantt-task-width) + var(--gantt-days) * var(--gantt-day-width));
   font-size: .81rem;
 }
-.gantt-row { display: grid; grid-template-columns: var(--gantt-task-width) 1fr; border-bottom: 1px solid #dce1de; }
-.gantt-row > :first-child { position: sticky; left: 0; z-index: 3; padding: 6px 8px; overflow-wrap: anywhere; background: #fff; border-right: 1px solid #929d97; }
+.gantt-row { display: grid; grid-template-columns: var(--gantt-task-width) 1fr; border-bottom: 1px solid var(--gantt-grid-line); }
+.gantt-row > :first-child { position: sticky; left: 0; z-index: 3; padding: 6px 8px; overflow-wrap: anywhere; background: #fff; border-right: 1px solid var(--gantt-grid-line); }
 .gantt-row > .gantt-task { display: flex; align-items: center; gap: .3em; padding-block: 2px; line-height: 1.2; }
 .gantt-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gantt-task a { text-decoration: none; }
@@ -200,8 +207,8 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 .gantt-ticks { display: grid; grid-template-columns: repeat(var(--gantt-days), var(--gantt-day-width)); }
 .gantt-month {
   grid-row: 1;
-  border-bottom: 1px solid var(--line);
-  border-right: 1px solid #929d97;
+  border-bottom: 1px solid var(--gantt-grid-line);
+  border-right: 1px solid var(--gantt-grid-line);
   font-size: .72rem;
   font-variant-numeric: tabular-nums;
 }
@@ -211,7 +218,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
   grid-row: 2;
   justify-items: center;
   padding: 3px 0;
-  border-right: 1px solid #929d97;
+  border-right: 1px solid var(--gantt-grid-line);
   font-size: .72rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -228,7 +235,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
   inset: 0;
   pointer-events: none;
   background-image:
-    repeating-linear-gradient(to right, transparent 0 calc(var(--gantt-day-width) - 1px), #929d97 calc(var(--gantt-day-width) - 1px) var(--gantt-day-width)),
+    repeating-linear-gradient(to right, transparent 0 calc(var(--gantt-day-width) - 1px), var(--gantt-grid-line) calc(var(--gantt-day-width) - 1px) var(--gantt-day-width)),
     linear-gradient(to right, rgb(105 120 147 / .13) 0 calc(200% / 7), transparent calc(200% / 7));
   background-size: auto, calc(7 * var(--gantt-day-width)) 100%;
   background-position: 0 0, calc(-1 * var(--weekend-phase) * var(--gantt-day-width)) 0;
@@ -238,7 +245,7 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
   position: absolute;
   inset-block: 0;
   left: calc(var(--task-offset) * var(--gantt-day-width));
-  width: calc(var(--task-duration) * var(--gantt-day-width));
+  width: var(--gantt-day-width);
   background: #b7474f;
   cursor: ew-resize;
   user-select: none;

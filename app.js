@@ -449,7 +449,7 @@ function projectCard(id, project, onNamed) {
     if (!taskName) return;
     edit([...path, "tasks", crypto.randomUUID()], {
       name: taskName, due: draftDate.querySelector("input").value || today(),
-      start: today(), complete: false, description: "", notes: {}, urls: {}
+      complete: false, description: "", notes: {}, urls: {}
     });
     taskDrafts.delete(id);
     render();
@@ -642,9 +642,7 @@ function detail(item, path) {
 
 function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
   const day = 86400000;
-  const scheduledStart = Date.parse(task.start);
   const originalOffset = bar.style.getPropertyValue("--task-offset");
-  const originalDuration = bar.style.getPropertyValue("--task-duration");
   let press;
   let drag;
   let ignoreClickUntil = 0;
@@ -661,10 +659,8 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
     const frozenWidth = track.previousElementSibling.getBoundingClientRect().width;
     const position = Math.min(visible.right - 1, Math.max(visible.left + frozenWidth, x));
     const offset = Math.max(0, Math.min(days - 1, Math.floor((position - bounds.left) / width)));
-    const startOffset = Number.isFinite(scheduledStart) ? Math.min((scheduledStart - first) / day, offset) : offset;
     drag.offset = offset;
-    bar.style.setProperty("--task-offset", startOffset);
-    bar.style.setProperty("--task-duration", offset - startOffset + 1);
+    bar.style.setProperty("--task-offset", offset);
   }
 
   function edgeScroll() {
@@ -697,7 +693,6 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
       setTimeout(() => changeDue(due), 0);
     } else {
       bar.style.setProperty("--task-offset", originalOffset);
-      bar.style.setProperty("--task-duration", originalDuration);
       if (needsRender) render();
     }
   }
@@ -748,19 +743,15 @@ function ganttDaysThatFit() {
 
 function gantt(projects, all) {
   const day = 86400000;
-  const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => {
-    const due = Date.parse(task.due);
-    const start = Date.parse(task.start);
-    const end = Number.isFinite(due) ? due : start;
-    return { id, taskId, task, projectName: project.title || "Untitled project",
-      start: Number.isFinite(start) ? Math.min(start, end) : end, end };
-  })).sort((a, b) => compareDueDates(a.task, b.task));
+  const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => ({
+    id, taskId, task, projectName: project.title || "Untitled project", dueDay: Date.parse(task.due)
+  }))).sort((a, b) => compareDueDates(a.task, b.task));
   const chart = node("article", { className: "gantt-view" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
-  const dated = tasks.filter((row) => Number.isFinite(row.end));
-  const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) - 3 * day : Date.parse(today());
-  const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.end), first) + 7 * day : first;
+  const dated = tasks.filter((row) => Number.isFinite(row.dueDay));
+  const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.dueDay), Infinity) - 3 * day : Date.parse(today());
+  const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.dueDay), first) + 7 * day : first;
   ganttMinimumDays = ganttDaysThatFit();
   const days = Math.max(ganttMinimumDays, (last - first) / day + 1);
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
@@ -795,18 +786,17 @@ function gantt(projects, all) {
   timeline.style.setProperty("--gantt-days", days);
   timeline.style.setProperty("--weekend-phase", (new Date(first).getUTCDay() + 1) % 7);
   if (!tasks.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
-  for (const { id, taskId, task, projectName, start, end } of tasks) {
+  for (const { id, taskId, task, projectName, dueDay } of tasks) {
     const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
     const changeDue = (value) => {
       edit(["projects", id, "tasks", taskId, "due"], value);
       render();
     };
-    if (Number.isFinite(end)) {
-      const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
-      const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
+    const offset = Number.isFinite(dueDay) ? (dueDay - first) / day : 0;
+    if (Number.isFinite(dueDay)) {
+      const summary = (task.complete ? "Complete" : "Incomplete") + " · " + formattedDate(dueDay);
       const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
-      bar.style.setProperty("--task-offset", (start - first) / day);
-      bar.style.setProperty("--task-duration", (end - start) / day + 1);
+      bar.style.setProperty("--task-offset", offset);
       cell.append(bar);
       enableGanttDrag(cell, bar, { first, days, task, changeDue });
     } else {
@@ -814,7 +804,7 @@ function gantt(projects, all) {
     }
     const due = calendarInput(task.due || "", "Due date for " + task.name, changeDue);
     const dueCell = node("div", { className: "gantt-due" }, due);
-    dueCell.style.setProperty("--due-offset", task.due ? (Date.parse(task.due) - first) / day : 0);
+    dueCell.style.setProperty("--due-offset", offset);
     cell.append(dueCell);
     cell.onclick = (event) => {
       if (event.target === due) return;
