@@ -44,7 +44,7 @@ th { height: 21px; color: #34453e; font-size: .72rem; background: #fff7d6; }
 th:first-child { width: 27px; }
 th:nth-child(3) { width: 64px; }
 th:last-child { width: 42px; }
-.sort-days { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; line-height: inherit; }
+.sort-days { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
 .sort-days:hover { background: transparent; text-decoration: underline; }
 td { height: 22px; font-size: .8rem; }
 tbody tr:not(.new-task-row) td { font-weight: 700; }
