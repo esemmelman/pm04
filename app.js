@@ -109,8 +109,16 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
   if (project && value !== null && (field === "notes" || field === "urls")) project[field] ||= {};
   const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
   if (!parent) return;
-  if (value === null) delete parent[path.at(-1)];
-  else parent[path.at(-1)] = structuredClone(value);
+  const key = path.at(-1);
+  if (value === null) delete parent[key];
+  else {
+    const next = structuredClone(value);
+    if (path.at(-2) === "notes" && typeof next === "object" && Object.hasOwn(next, "html") &&
+      Number.isFinite(Date.parse(parent[key]?.timestamp))) {
+      next.timestamp = parent[key].timestamp;
+    }
+    parent[key] = next;
+  }
 }
 
 function persist() {
@@ -529,6 +537,19 @@ function httpUrl(value) {
 }
 
 const noteTags = new Set(["B", "STRONG", "I", "EM", "U", "BR", "DIV", "P", "UL", "OL", "LI"]);
+const noteDateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, weekday: "short"
+});
+
+function showNoteTimestamp(time, timestamp) {
+  if (!timestamp) return;
+  const date = new Date(timestamp);
+  const parts = Object.fromEntries(noteDateFormat.formatToParts(date).map(({ type, value }) => [type, value]));
+  const { month, day, year, hour, minute, dayPeriod, weekday } = parts;
+  time.dateTime = timestamp;
+  time.textContent = month + " " + day + " " + year + "  " + hour + ":" + minute + " " + dayPeriod.toLowerCase() + " " + weekday;
+  time.hidden = false;
+}
 
 function cleanNote(markup) {
   const template = node("template", { innerHTML: markup });
@@ -557,13 +578,20 @@ function noteField(id, value, path, caption) {
   body.setAttribute("aria-multiline", "true");
   if (typeof value === "string") body.textContent = value;
   else body.innerHTML = cleanNote(value.html);
+  const time = node("time", { className: "note-timestamp", hidden: true });
+  let timestamp = Number.isFinite(Date.parse(value?.timestamp)) ? value.timestamp : null;
+  showNoteTimestamp(time, timestamp);
   let savedHtml = body.innerHTML;
   let selectionRange;
   const save = () => {
     const html = cleanNote(body.innerHTML);
     if (html === savedHtml) return;
     savedHtml = html;
-    edit(path, { html });
+    if (!timestamp) {
+      timestamp = new Date().toISOString();
+      showNoteTimestamp(time, timestamp);
+    }
+    edit(path, { html, timestamp });
   };
   body.oninput = save;
   body.onblur = () => {
@@ -600,7 +628,7 @@ function noteField(id, value, path, caption) {
   });
   return {
     body,
-    panel: node("div", { className: "note-panel" }, node("span", { className: "note-caption" }, caption),
+    panel: node("div", { className: "note-panel" }, node("div", { className: "note-caption" }, node("span", {}, caption), time),
       label(node("div", { className: "note-tools", role: "group" }, ...tools), caption + " formatting"), body)
   };
 }
@@ -611,7 +639,7 @@ function entries(item, path, field, singular, title) {
     node("h3", {}, title),
     button("Add " + singular, () => {
       const id = crypto.randomUUID();
-      edit([...path, field, id], isUrl ? { address: "", name: "" } : "");
+      edit([...path, field, id], isUrl ? { address: "", name: "" } : { html: "", timestamp: new Date().toISOString() });
       render();
       document.getElementById(id)?.focus();
     })

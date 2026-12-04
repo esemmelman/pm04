@@ -169,7 +169,8 @@ main:has(.task-detail) { padding-bottom: 0; }
 .entry { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
 .entry-fields { display: grid; gap: 8px; }
 .entry a { color: var(--accent); grid-column: 1; overflow-wrap: anywhere; }
-.note-caption { display: block; margin-bottom: 6px; font-weight: 600; }
+.note-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 6px; font-weight: 600; }
+.note-timestamp { color: #52675f; font-size: .8rem; font-weight: 400; white-space: pre; font-variant-numeric: tabular-nums; }
 .note-tools {
   display: flex;
   flex-wrap: wrap;
