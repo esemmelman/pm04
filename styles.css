@@ -32,7 +32,7 @@ button:disabled { opacity: .55; cursor: wait; }
   scrollbar-color: #929d97 #f1f3f2;
 }
 .project { position: relative; min-width: 0; scroll-snap-align: start; }
-.project-pages { display: flex; justify-content: center; }
+.project-pages { display: flex; flex-wrap: wrap; justify-content: center; }
 .project-page { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
 .project-page:hover { background: transparent; }
 .project-page::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border: 1px solid var(--accent); border-radius: 50%; }

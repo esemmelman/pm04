@@ -33,6 +33,26 @@ let draggedTask;
 let projectScroll = 0;
 const taskDrafts = new Map();
 
+function blankProject() {
+  return { title: "", tasks: {} };
+}
+
+function isBlankProject(project) {
+  return !project.title.trim() && !Object.keys(project.tasks).length;
+}
+
+function projectEntries(target) {
+  const ids = Object.keys(target.projects);
+  const additional = ids.filter((id) => !projectOrder.includes(id))
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const entries = [...projectOrder.filter((id) => Object.hasOwn(target.projects, id)), ...additional]
+    .map((id) => [id, target.projects[id]]);
+  const lastUsed = entries.findLastIndex(([, project]) => !isBlankProject(project));
+  if (lastUsed + 1 < entries.length) return entries.slice(0, lastUsed + 2);
+  const lastNumber = additional.reduce((max, id) => Math.max(max, Number(/^project-(\d+)$/.exec(id)?.[1]) || 0), projectOrder.length);
+  return [...entries, ["project-" + (lastNumber + 1), blankProject()]];
+}
+
 function apply(target, { path, value, move }) {
   if (move) {
     moveTask(target, move);
@@ -42,6 +62,12 @@ function apply(target, { path, value, move }) {
     const urls = path.slice(0, -2).reduce((node, key) => node?.[key], target);
     const id = path.at(-2);
     if (typeof urls?.[id] === "string") urls[id] = { address: urls[id], name: "" };
+  }
+  const [root, projectId] = path;
+  const startsProject = path[2] === "title" || (path[2] === "tasks" && path.length === 4);
+  if (root === "projects" && startsProject && value !== null && /^project-\d+$/.test(projectId) &&
+    !Object.hasOwn(target.projects, projectId)) {
+    target.projects[projectId] = blankProject();
   }
   const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
   if (!parent) return;
@@ -111,13 +137,14 @@ function canDrop(task, destination, taskId, anchor) {
 
 function moveTask(target, { from, taskId, to, anchor, after }) {
   const source = target.projects[from];
-  const destination = target.projects[to];
+  const destination = target.projects[to] || projectEntries(target).find(([id]) => id === to)?.[1];
   const task = source?.tasks[taskId];
   if (!canDrop(task, destination, taskId, anchor)) return;
   const order = orderedTasks(destination).map(([id]) => id).filter((id) => id !== taskId);
   const index = order.indexOf(anchor);
   order.splice(index < 0 ? order.length : index + Number(after), 0, taskId);
   if (source !== destination) {
+    target.projects[to] = destination;
     destination.tasks[taskId] = task;
     delete source.tasks[taskId];
     if (source.order) source.order = source.order.filter((id) => id !== taskId);
@@ -130,7 +157,8 @@ function enableDrop(row, projectId, anchor) {
     if (!draggedTask) return;
     const { from, taskId } = draggedTask;
     const task = workspace.projects[from]?.tasks[taskId];
-    if (!canDrop(task, workspace.projects[projectId], taskId, anchor)) {
+    const destination = workspace.projects[projectId] || (!anchor && blankProject());
+    if (!canDrop(task, destination, taskId, anchor)) {
       delete row.dataset.drop;
       return;
     }
@@ -482,20 +510,35 @@ function gantt(projects, all) {
 }
 
 function projectBoard(projects) {
-  const cards = projects.map(([id, project]) => projectCard(id, project));
-  const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }, ...cards), "Projects");
-  const controls = projects.map(([, project], index) => label(
-    button("", () => { strip.scrollLeft = cards[index].offsetLeft - cards[0].offsetLeft; }, "project-page"),
-    project.title || "Project " + (index + 1)
-  ));
+  const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }), "Projects");
+  const nav = label(node("nav", { className: "project-pages" }), "Choose project");
+  function appendProject([id, project], index) {
+    const card = projectCard(id, project);
+    strip.append(card);
+    nav.append(label(button("", () => {
+      strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
+    }, "project-page"), project.title || "Project " + (index + 1)));
+  }
+  projects.forEach(appendProject);
   const updatePage = () => {
     const selected = Math.round(strip.scrollLeft / (strip.clientWidth + 9));
-    controls.forEach((control, index) => control.setAttribute("aria-current", String(selected === index)));
+    Array.from(nav.children).forEach((control, index) => control.setAttribute("aria-current", String(selected === index)));
   };
   strip.addEventListener("scroll", updatePage, { passive: true });
-  controls[0]?.setAttribute("aria-current", "true");
-  return node("div", { className: "project-board" }, strip,
-    label(node("nav", { className: "project-pages" }, ...controls), "Choose project"));
+  nav.firstElementChild.setAttribute("aria-current", "true");
+  strip.addEventListener("input", (event) => {
+    if (!event.target.matches(".project-title")) return;
+    const next = projectEntries(workspace);
+    const index = Array.from(strip.children).indexOf(event.target.closest(".project"));
+    label(nav.children[index], event.target.value.trim() || "Project " + (index + 1));
+    next.slice(strip.childElementCount).forEach((entry) => appendProject(entry, strip.childElementCount));
+    while (strip.childElementCount > next.length) {
+      strip.lastElementChild.remove();
+      nav.lastElementChild.remove();
+    }
+    updatePage();
+  });
+  return node("div", { className: "project-board" }, strip, nav);
 }
 
 function render() {
@@ -505,16 +548,15 @@ function render() {
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
-  const projectIds = new Set([...projectOrder, ...Object.keys(workspace.projects)]);
-  const projects = [...projectIds].filter((id) => Object.hasOwn(workspace.projects, id))
-    .map((id) => [id, workspace.projects[id]]);
+  const projects = projectEntries(workspace);
+  const chartProject = projects.find(([id]) => id === taskId);
   let view;
   if (route === "task" && task) {
     view = detail(task, ["projects", projectId, "tasks", taskId]);
   } else if (route === "gantt" && projectId === "all") {
-    view = gantt(projects, true);
-  } else if (route === "gantt" && projectId === "project" && Object.hasOwn(workspace.projects, taskId)) {
-    view = gantt([[taskId, workspace.projects[taskId]]], false);
+    view = gantt(projects.filter(([, item]) => !isBlankProject(item)), true);
+  } else if (route === "gantt" && projectId === "project" && chartProject) {
+    view = gantt([chartProject], false);
   } else {
     view = projectBoard(projects);
   }
