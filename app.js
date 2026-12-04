@@ -99,15 +99,10 @@ function projectCard(id, project) {
   const tasks = Object.entries(project.tasks).sort(([, a], [, b]) =>
     (daysLeft(a.due) ?? Infinity) - (daysLeft(b.due) ?? Infinity) || 0
   );
-  const percent = tasks.length ? Math.round(tasks.filter(([, task]) => task.complete).length / tasks.length * 100) : 0;
   const title = label(editor("input", project.title, [...path, "title"], {
     className: "project-title", placeholder: "Project title", maxLength: 100
   }), "Project title");
-  const progress = node("div", { className: "progress" },
-    node("div", { className: "percentages" }, node("span", {}, percent + "%"), node("span", {}, 100 - percent + "%")),
-    label(node("progress", { value: percent, max: 100 }), "Tasks complete")
-  );
-  const heading = node("div", { className: "project-head" }, node("h2", {}, title), progress);
+  const heading = node("div", { className: "project-head" }, node("h2", {}, title));
   const table = node("table", {}, node("thead", {},
     node("tr", {}, ...["Complete", "Task", "Due Date", "Days Left"].map((text) => node("th", { scope: "col" }, text)))
   ));
@@ -125,21 +120,30 @@ function projectCard(id, project) {
       node("td", {}, days === null ? "—" : String(days))
     ));
   }
-  table.append(body);
-  const name = label(node("input", { placeholder: "New task", required: true, maxLength: 180 }), "New task");
-  const add = node("form", {
-    className: "add-row",
-    onsubmit(event) {
+  const name = label(node("input", {
+    id: "new-task-" + id,
+    className: "new-task",
+    placeholder: "New task",
+    enterKeyHint: "enter",
+    maxLength: 180,
+    onkeydown(event) {
+      if (event.key !== "Enter" || event.isComposing) return;
       event.preventDefault();
-      if (!name.value.trim()) return;
-      const taskId = crypto.randomUUID();
-      edit([...path, "tasks", taskId], {
-        name: name.value.trim(), due: "", complete: false, description: "", notes: {}, urls: {}
+      const taskName = name.value.trim();
+      if (!taskName) return;
+      edit([...path, "tasks", crypto.randomUUID()], {
+        name: taskName, due: "", complete: false, description: "", notes: {}, urls: {}
       });
-      location.hash = "task/" + id + "/" + taskId;
+      name.value = "";
+      render();
+      $(name.id).focus();
     }
-  }, name, node("button", { type: "submit" }, "Add task"));
-  return node("section", { className: "project" }, heading, table, add);
+  }), "New task");
+  body.append(node("tr", { className: "new-task-row" },
+    node("td"), node("td", {}, name), node("td"), node("td")
+  ));
+  table.append(body);
+  return node("section", { className: "project" }, heading, table);
 }
 
 function httpUrl(value) {
@@ -216,7 +220,7 @@ function detail(task, path) {
 
 function render() {
   needsRender = false;
-  $("title").value = workspace.title;
+  const drafts = Array.from($("view").querySelectorAll(".new-task"), (input) => [input.id, input.value]);
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
@@ -224,6 +228,10 @@ function render() {
     ? detail(task, ["projects", projectId, "tasks", taskId])
     : node("div", { className: "projects" }, ...Object.entries(workspace.projects).map(([id, value]) => projectCard(id, value)));
   $("view").replaceChildren(view);
+  for (const [id, value] of drafts) {
+    const input = $(id);
+    if (input) input.value = value;
+  }
 }
 
 function setStatus(text, badge) {
@@ -271,7 +279,7 @@ async function sync(credentials = token) {
       if (JSON.stringify(workspace) !== JSON.stringify(remote)) {
         workspace = remote;
         const active = document.activeElement;
-        needsRender = active === $("title") || ($("view").contains(active) && active.matches("input, textarea"));
+        needsRender = $("view").contains(active) && active.matches("input, textarea");
         if (!needsRender) render();
       }
       persist();
@@ -290,7 +298,6 @@ async function sync(credentials = token) {
   }
 }
 
-$("title").oninput = (event) => edit(["title"], event.currentTarget.value);
 $("sync").onclick = () => {
   $("disconnect").disabled = syncing || !token;
   $("settings").showModal();
@@ -321,7 +328,7 @@ window.addEventListener("online", () => sync());
 document.addEventListener("focusout", () => {
   if (needsRender) window.setTimeout(() => {
     const active = document.activeElement;
-    if (needsRender && active !== $("title") && !($("view").contains(active) && active.matches("input, textarea"))) render();
+    if (needsRender && !($("view").contains(active) && active.matches("input, textarea"))) render();
   }, 0);
 });
 setInterval(() => { if (!document.hidden) sync(); }, 20000);
