@@ -9,7 +9,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { width: min(840px, 100%); margin: auto; padding: 20px clamp(12px, 3vw, 24px); }
-main:has(.projects) { margin-inline: 0; padding-inline-start: 0; }
+main:has(.projects) { margin-inline: 0; padding-inline-start: 12px; }
 .toolbar, .actions, .section-heading { display: flex; align-items: center; gap: 10px; }
 .toolbar { justify-content: flex-end; margin-bottom: 12px; }
 h2 { margin: 0; }
@@ -41,7 +41,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { padding: 1px 4px; border: 1px solid #dce1de; border-inline-color: #929d97; text-align: center; }
-th { height: 21px; color: #34453e; font-size: .72rem; background: #f1f3f2; }
+th { height: 21px; color: #34453e; font-size: .72rem; background: #fff7d6; }
 th:first-child { width: 27px; }
 th:nth-child(3) { width: 81px; }
 th:last-child { width: 56px; }
