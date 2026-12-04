@@ -104,7 +104,8 @@ function projectCard(id, project) {
   }), "Project title");
   const heading = node("div", { className: "project-head" }, node("h2", {}, title));
   const table = node("table", {}, node("thead", {},
-    node("tr", {}, ...["Complete", "Task", "Due Date", "Days Left"].map((text) => node("th", { scope: "col" }, text)))
+    node("tr", {}, label(node("th", { scope: "col" }), "Complete"),
+      ...["Task", "Due Date", "Days Left"].map((text) => node("th", { scope: "col" }, text)))
   ));
   const body = node("tbody");
   for (const [taskId, task] of tasks) {
