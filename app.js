@@ -37,6 +37,7 @@ let lastSyncAttempt = 0;
 let needsRender = false;
 let draggedTask;
 let projectScroll = 0;
+let ganttMinimumDays = 0;
 const taskDrafts = new Map();
 
 function blankProject() {
@@ -736,6 +737,15 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
   }
 }
 
+function ganttDaysThatFit() {
+  const layout = getComputedStyle(document.documentElement);
+  const taskWidth = parseFloat(layout.getPropertyValue("--gantt-task-width"));
+  const dayWidth = parseFloat(layout.getPropertyValue("--gantt-day-width"));
+  const padding = parseFloat(layout.getPropertyValue("--gantt-side-padding"));
+  const available = document.documentElement.clientWidth - 2 * padding - taskWidth - 2;
+  return Math.max(7, Math.floor(available / dayWidth));
+}
+
 function gantt(projects, all) {
   const day = 86400000;
   const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => {
@@ -751,7 +761,8 @@ function gantt(projects, all) {
   const dated = tasks.filter((row) => Number.isFinite(row.end));
   const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) - 3 * day : Date.parse(today());
   const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.end), first) + 7 * day : first;
-  const days = Math.max(7, (last - first) / day + 1);
+  ganttMinimumDays = ganttDaysThatFit();
+  const days = Math.max(ganttMinimumDays, (last - first) / day + 1);
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
   const formattedDate = (date) => {
@@ -1136,6 +1147,9 @@ $("settings").addEventListener("close", () => {
   if (location.hash === "#sync") history.replaceState(null, "", location.pathname + location.search);
 });
 window.addEventListener("hashchange", navigate);
+window.addEventListener("resize", () => {
+  if ($("view").querySelector(".gantt-view") && ganttDaysThatFit() !== ganttMinimumDays) render();
+});
 window.addEventListener("focus", () => sync());
 window.addEventListener("online", () => sync());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });

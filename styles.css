@@ -5,6 +5,9 @@
   font-size: 16px;
   --line: #d6ded7;
   --accent: #225e4d;
+  --gantt-task-width: 180px;
+  --gantt-day-width: 28px;
+  --gantt-side-padding: 12px;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -176,14 +179,12 @@ dialog { border: 1px solid var(--line); border-radius: 12px; padding: 22px; widt
 dialog::backdrop { background: #12272166; }
 dialog p { line-height: 1.45; }
 dialog .actions { margin-top: 14px; flex-wrap: wrap; }
-main:has(.gantt-view) { margin-inline: 0; padding-inline-start: 12px; }
+main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gantt-side-padding); }
 .gantt-view { padding-top: 12px; }
 .gantt-view h2 { margin: 10px 0; }
 .gantt-view a { color: var(--accent); }
 .gantt-scroll { width: fit-content; max-width: 100%; max-height: calc(100dvh - 100px); overflow: auto; border: 1px solid var(--line); }
 .gantt-timeline {
-  --gantt-task-width: 180px;
-  --gantt-day-width: 28px;
   width: calc(var(--gantt-task-width) + var(--gantt-days) * var(--gantt-day-width));
   font-size: .81rem;
 }
