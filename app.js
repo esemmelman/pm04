@@ -235,15 +235,48 @@ function dateCell(value, caption, onChange, onKeydown) {
   return cell;
 }
 
-function projectCard(id, project) {
-  const path = ["projects", id];
-  const tasks = orderedTasks(project);
+function projectTitle(id, name, onNamed) {
   const title = node("a", {
-    className: project.title ? "project-title" : "project-title untitled",
+    className: name ? "project-title" : "project-title untitled",
     href: "#project/" + id,
     draggable: false,
-    title: project.title || "Name this project"
-  }, project.title || "Project name");
+    title: name || "Name this project"
+  }, name || "Project name");
+  if (!name) {
+    title.onclick = (event) => {
+      event.preventDefault();
+      const input = label(node("input", {
+        className: "project-title inline-project-title",
+        placeholder: "Project name", maxLength: 100, enterKeyHint: "done", autocomplete: "off"
+      }), "Project name");
+      let finished = false;
+      function finish(save, focusTitle) {
+        if (finished || !input.isConnected) return;
+        finished = true;
+        const newName = save ? input.value.trim() : "";
+        if (newName) edit(["projects", id, "title"], newName);
+        const nextTitle = newName ? projectTitle(id, newName, onNamed) : title;
+        input.replaceWith(nextTitle);
+        if (newName) onNamed(newName);
+        if (focusTitle) nextTitle.focus();
+      }
+      input.onkeydown = (keyEvent) => {
+        if (keyEvent.isComposing || !["Enter", "Escape"].includes(keyEvent.key)) return;
+        keyEvent.preventDefault();
+        finish(keyEvent.key === "Enter", true);
+      };
+      input.onblur = () => finish(true, false);
+      title.replaceWith(input);
+      input.focus();
+    };
+  }
+  return title;
+}
+
+function projectCard(id, project, onNamed) {
+  const path = ["projects", id];
+  const tasks = orderedTasks(project);
+  const title = projectTitle(id, project.title, onNamed);
   const heading = node("div", { className: "project-head" },
     button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"),
     node("h2", {}, title),
@@ -551,7 +584,8 @@ function gantt(projects, all) {
 function projectBoard(projects) {
   const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }), "Projects");
   const nav = label(node("nav", { className: "project-pages" }), "Choose project");
-  const activeIds = projects.filter(([, project]) => !isBlankProject(project)).map(([id]) => id);
+  const cards = new Map();
+  let activeIds = projects.filter(([, project]) => !isBlankProject(project)).map(([id]) => id);
   let sourceId;
 
   function placeProject(id, anchor) {
@@ -561,13 +595,13 @@ function projectBoard(projects) {
     render();
   }
 
-  function enableProjectDrag(card, id, name) {
+  function enableProjectDrag(card, id) {
     card.draggable = true;
     card.ondragstart = (event) => {
       if (event.target !== card) return;
       sourceId = id;
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", name);
+      event.dataTransfer.setData("text/plain", card.querySelector(".project-title").textContent);
     };
     card.ondragend = () => {
       sourceId = undefined;
@@ -591,15 +625,15 @@ function projectBoard(projects) {
     const title = heading.querySelector(".project-title");
     title.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
     const neighbor = (direction) => activeIds[activeIds.indexOf(id) + direction];
-    title.onkeydown = (event) => {
-      if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    heading.onkeydown = (event) => {
+      if (!event.target.matches("a.project-title") || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
       placeProject(id, neighbor(event.key === "ArrowLeft" ? -1 : 1));
     };
 
     let touch;
     heading.addEventListener("touchstart", (event) => {
-      if (event.touches.length !== 1 || event.target.closest("button")) return;
+      if (event.touches.length !== 1 || event.target.closest("button, input")) return;
       touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, time: performance.now() };
     }, { passive: true });
     heading.addEventListener("touchmove", (event) => {
@@ -634,12 +668,29 @@ function projectBoard(projects) {
   }
 
   function appendProject([id, project], index) {
-    const card = projectCard(id, project);
-    if (activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id, project.title);
-    strip.append(card);
-    nav.append(label(button("", () => {
+    const card = projectCard(id, project, (name) => {
+      label(control, name);
+      const entries = projectEntries(workspace);
+      activeIds = entries.filter(([, item]) => !isBlankProject(item)).map(([key]) => key);
+      entries.forEach((entry, position) => {
+        if (!cards.has(entry[0])) appendProject(entry, position);
+      });
+      if (activeIds.length > 1) {
+        for (const key of activeIds) {
+          const activeCard = cards.get(key);
+          if (!activeCard.draggable) enableProjectDrag(activeCard, key);
+        }
+        card.querySelector(".project-title").setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
+      }
+      updatePage();
+    });
+    const control = label(button("", () => {
       strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
-    }, "project-page"), project.title || "Project " + (index + 1)));
+    }, "project-page"), project.title || "Project " + (index + 1));
+    cards.set(id, card);
+    if (activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id);
+    strip.append(card);
+    nav.append(control);
   }
   projects.forEach(appendProject);
   const updatePage = () => {

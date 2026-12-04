@@ -97,8 +97,11 @@ button:disabled { opacity: .55; cursor: wait; }
 }
 .gantt-button:last-child { grid-column: 3; justify-self: end; }
 .project-title.untitled { color: #e2eee6; }
-.project-title:hover { text-decoration: underline; }
+a.project-title:hover { text-decoration: underline; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
+.inline-project-title { width: 100%; padding-block: 0; border: 0; background: transparent; }
+.inline-project-title::placeholder { color: #e2eee6; }
+.project[draggable] .inline-project-title { cursor: text; user-select: text; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { padding: 1px 4px; border: 1px solid #dce1de; border-inline-color: #929d97; text-align: center; }
 th { height: 21px; color: #34453e; font-size: .72rem; background: #fff7d6; }
