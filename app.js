@@ -92,16 +92,20 @@ function daysLeft(date) {
 function orderedTasks(project) {
   const positions = new Map((project.order || []).map((id, index) => [id, index]));
   return Object.entries(project.tasks).sort(([idA, a], [idB, b]) =>
-    (positions.get(idA) ?? Infinity) - (positions.get(idB) ?? Infinity) ||
-    (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) || 0
+    (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) ||
+    (positions.get(idA) ?? Infinity) - (positions.get(idB) ?? Infinity) || 0
   );
+}
+
+function canDrop(task, destination, taskId, anchor) {
+  return task && destination && taskId !== anchor && (!anchor || task.due === destination.tasks[anchor]?.due);
 }
 
 function moveTask(target, { from, taskId, to, anchor, after }) {
   const source = target.projects[from];
   const destination = target.projects[to];
   const task = source?.tasks[taskId];
-  if (!task || !destination || taskId === anchor) return;
+  if (!canDrop(task, destination, taskId, anchor)) return;
   const order = orderedTasks(destination).map(([id]) => id).filter((id) => id !== taskId);
   const index = order.indexOf(anchor);
   order.splice(index < 0 ? order.length : index + Number(after), 0, taskId);
@@ -115,7 +119,13 @@ function moveTask(target, { from, taskId, to, anchor, after }) {
 
 function enableDrop(row, projectId, anchor) {
   row.ondragover = (event) => {
-    if (!draggedTask || draggedTask.taskId === anchor) return;
+    if (!draggedTask) return;
+    const { from, taskId } = draggedTask;
+    const task = workspace.projects[from]?.tasks[taskId];
+    if (!canDrop(task, workspace.projects[projectId], taskId, anchor)) {
+      delete row.dataset.drop;
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const bounds = row.getBoundingClientRect();
@@ -170,9 +180,9 @@ function projectCard(id, project) {
   }), "Project title");
   const heading = node("div", { className: "project-head" }, node("h2", {}, title));
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
-  sort.title = "Sort by days left";
+  sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
-  daysHeader.setAttribute("aria-sort", project.order ? "none" : "ascending");
+  daysHeader.setAttribute("aria-sort", "ascending");
   const table = node("table", {}, node("thead", {},
     node("tr", {}, label(node("th", { scope: "col" }), "Complete"),
       node("th", { scope: "col" }, "Task"), node("th", { scope: "col" }, "Due Date"), daysHeader)
