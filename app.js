@@ -24,6 +24,11 @@ let syncTimer;
 let needsRender = false;
 
 function apply(target, { path, value }) {
+  if (path.at(-3) === "urls" && path.length === 7) {
+    const urls = path.slice(0, -2).reduce((node, key) => node?.[key], target);
+    const id = path.at(-2);
+    if (typeof urls?.[id] === "string") urls[id] = { address: urls[id], name: "" };
+  }
   const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
   if (!parent) return;
   if (value === null) delete parent[path.at(-1)];
@@ -87,7 +92,7 @@ function dateCell(task, path) {
     }
   }), "Due date for " + task.name);
   const displayed = task.due
-    ? new Date(task.due + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" })
+    ? new Date(task.due + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
     : "Set date";
   const cell = node("td", {}, node("div", { className: "date" }, displayed, date));
   cell.onclick = (event) => { if (event.target !== date) date.click(); };
@@ -160,34 +165,41 @@ function entries(task, path, field, singular, title) {
     node("h3", {}, title),
     button("Add " + singular, () => {
       const id = crypto.randomUUID();
-      edit([...path, field, id], "");
+      edit([...path, field, id], isUrl ? { address: "", name: "" } : "");
       render();
       document.getElementById(id)?.focus();
     })
   ));
   Object.entries(task[field]).forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
-    const control = editor(isUrl ? "input" : "textarea", value, entryPath, {
+    const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
+    const control = editor(isUrl ? "input" : "textarea", isUrl ? url.address : value,
+      isUrl ? [...entryPath, "address"] : entryPath, {
       id, ...(isUrl ? { type: "url", placeholder: "https://example.com" } : { rows: 2, placeholder: "Note" })
     });
+    const friendlyName = isUrl && editor("input", url.name, [...entryPath, "name"]);
     const remove = button("Remove", () => {
-      if (!control.value || confirm("Remove this " + singular + "?")) {
+      if ((!control.value && !friendlyName?.value) || confirm("Remove this " + singular + "?")) {
         edit(entryPath, null);
         render();
       }
     });
     label(remove, "Remove " + singular + " " + (index + 1));
-    const name = node("label", {}, (isUrl ? "URL " : "Note ") + (index + 1), control);
-    const entry = node("div", { className: "entry" }, name, remove);
+    const fields = node("div", { className: "entry-fields" },
+      node("label", {}, (isUrl ? "URL " : "Note ") + (index + 1), control));
+    const entry = node("div", { className: "entry" }, fields, remove);
     if (isUrl) {
-      const link = node("a", { target: "_blank", rel: "noopener noreferrer" }, "Open URL");
+      fields.prepend(node("label", {}, "Friendly name", friendlyName));
+      const link = node("a", { target: "_blank", rel: "noopener noreferrer" });
       const updateLink = () => {
         const href = httpUrl(control.value);
+        link.textContent = friendlyName.value.trim() || "Open URL";
         link.hidden = !href;
         if (href) link.href = href;
         else link.removeAttribute("href");
       };
       control.addEventListener("input", updateLink);
+      friendlyName.addEventListener("input", updateLink);
       updateLink();
       entry.append(link);
     }
