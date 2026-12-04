@@ -923,6 +923,11 @@ function gantt(projects, all) {
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
   const dated = tasks.filter((row) => Number.isFinite(row.dueDay));
+  const latestByProject = new Map();
+  for (const { id, dueDay } of dated) {
+    latestByProject.set(id, Math.max(latestByProject.get(id) ?? -Infinity, dueDay));
+  }
+  const todayTime = Date.parse(today());
   const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.dueDay), Infinity) - 3 * day : Date.parse(today());
   const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.dueDay), first) + 7 * day : first;
   ganttMinimumDays = ganttDaysThatFit();
@@ -994,6 +999,13 @@ function gantt(projects, all) {
     const taskLabel = node("div", { className: "gantt-task" },
       node("span", { className: "gantt-task-name", title: task.name + projectText }, name, projectText),
       node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
+    const latest = latestByProject.get(id);
+    if (latest !== undefined) {
+      const projectDays = (latest - todayTime) / day;
+      taskLabel.append(label(node("span", {
+        className: "gantt-project-days", role: "img", title: "Days until the project's latest due date"
+      }, String(projectDays)), "Project days left: " + projectDays));
+    }
     const row = node("div", { className: "gantt-row" }, taskLabel, cell);
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
