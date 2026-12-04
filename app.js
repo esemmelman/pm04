@@ -1,0 +1,338 @@
+const dataUrl = "https://api.github.com/repos/esemmelman/pm04-data/contents/projects.json";
+const cacheKey = "pm04.workspace";
+const tokenKey = "pm04.token";
+const $ = (id) => document.getElementById(id);
+const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
+let workspace = saved?.workspace || {
+  title: "",
+  projects: {
+    sample: {
+      title: "Website launch",
+      tasks: {
+        brief: { name: "Draft the project brief", due: "2026-12-02", complete: true, description: "Summarize the goals, scope, and timeline.", notes: {}, urls: {} },
+        review: { name: "Review the homepage", due: "2026-12-09", complete: false, description: "", notes: {}, urls: {} },
+        publish: { name: "Publish the website", due: "2026-12-16", complete: false, description: "", notes: {}, urls: {} }
+      }
+    },
+    empty: { title: "", tasks: {} }
+  }
+};
+let pending = saved?.pending || [];
+let token = localStorage.getItem(tokenKey) || "";
+let syncing = false;
+let syncTimer;
+let needsRender = false;
+
+function apply(target, { path, value }) {
+  const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
+  if (!parent) return;
+  if (value === null) delete parent[path.at(-1)];
+  else parent[path.at(-1)] = structuredClone(value);
+}
+
+function persist() {
+  localStorage.setItem(cacheKey, JSON.stringify({ workspace, pending }));
+}
+
+function edit(path, value) {
+  const operation = { path, value };
+  apply(workspace, operation);
+  pending.push(operation);
+  persist();
+  clearTimeout(syncTimer);
+  if (token) syncTimer = setTimeout(sync, 750);
+}
+
+function node(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+function label(element, text) {
+  element.setAttribute("aria-label", text);
+  return element;
+}
+
+function button(text, onclick, className = "secondary") {
+  return node("button", { type: "button", textContent: text, onclick, className });
+}
+
+function editor(tag, value, path, options = {}) {
+  return node(tag, {
+    value,
+    oninput(event) { edit(path, event.currentTarget.value); },
+    ...options
+  });
+}
+
+function daysLeft(date) {
+  if (!date) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (Date.parse(date) - today) / 86400000;
+}
+
+function dateCell(task, path) {
+  const date = label(node("input", {
+    type: "date",
+    value: task.due,
+    onchange() { edit([...path, "due"], date.value); render(); },
+    onclick(event) {
+      if (!date.showPicker) return;
+      try {
+        date.showPicker();
+        event.preventDefault();
+      } catch { /* Leave the browser's native click behavior available. */ }
+    }
+  }), "Due date for " + task.name);
+  const displayed = task.due
+    ? new Date(task.due + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" })
+    : "Set date";
+  const cell = node("td", {}, node("div", { className: "date" }, displayed, date));
+  cell.onclick = (event) => { if (event.target !== date) date.click(); };
+  return cell;
+}
+
+function projectCard(id, project) {
+  const path = ["projects", id];
+  const tasks = Object.entries(project.tasks).sort(([, a], [, b]) =>
+    (daysLeft(a.due) ?? Infinity) - (daysLeft(b.due) ?? Infinity) || 0
+  );
+  const percent = tasks.length ? Math.round(tasks.filter(([, task]) => task.complete).length / tasks.length * 100) : 0;
+  const title = label(editor("input", project.title, [...path, "title"], {
+    className: "project-title", placeholder: "Project title", maxLength: 100
+  }), "Project title");
+  const progress = node("div", { className: "progress" },
+    node("div", { className: "percentages" }, node("span", {}, percent + "%"), node("span", {}, 100 - percent + "%")),
+    label(node("progress", { value: percent, max: 100 }), "Tasks complete")
+  );
+  const heading = node("div", { className: "project-head" }, node("h2", {}, title), progress);
+  const table = node("table", {}, node("thead", {},
+    node("tr", {}, ...["Complete", "Task", "Due Date", "Days Left"].map((text) => node("th", { scope: "col" }, text)))
+  ));
+  const body = node("tbody");
+  for (const [taskId, task] of tasks) {
+    const taskPath = [...path, "tasks", taskId];
+    const days = daysLeft(task.due);
+    const complete = label(node("input", {
+      type: "checkbox", checked: task.complete,
+      onchange(event) { edit([...taskPath, "complete"], event.currentTarget.checked); render(); }
+    }), "Complete " + task.name);
+    const link = node("a", { href: "#task/" + id + "/" + taskId }, task.name);
+    body.append(node("tr", { className: task.complete ? "done" : days < 0 ? "overdue" : "" },
+      node("td", {}, complete), node("td", {}, link), dateCell(task, taskPath),
+      node("td", {}, days === null ? "—" : String(days))
+    ));
+  }
+  table.append(body);
+  const name = label(node("input", { placeholder: "New task", required: true, maxLength: 180 }), "New task");
+  const add = node("form", {
+    className: "add-row",
+    onsubmit(event) {
+      event.preventDefault();
+      if (!name.value.trim()) return;
+      const taskId = crypto.randomUUID();
+      edit([...path, "tasks", taskId], {
+        name: name.value.trim(), due: "", complete: false, description: "", notes: {}, urls: {}
+      });
+      location.hash = "task/" + id + "/" + taskId;
+    }
+  }, name, node("button", { type: "submit" }, "Add task"));
+  return node("section", { className: "project" }, heading, table, add);
+}
+
+function httpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch { return ""; }
+}
+
+function entries(task, path, field, singular, title) {
+  const isUrl = field === "urls";
+  const section = node("section", {}, node("div", { className: "section-heading" },
+    node("h3", {}, title),
+    button("Add " + singular, () => {
+      const id = crypto.randomUUID();
+      edit([...path, field, id], "");
+      render();
+      document.getElementById(id)?.focus();
+    })
+  ));
+  Object.entries(task[field]).forEach(([id, value], index) => {
+    const entryPath = [...path, field, id];
+    const control = editor(isUrl ? "input" : "textarea", value, entryPath, {
+      id, ...(isUrl ? { type: "url", placeholder: "https://example.com" } : { rows: 2, placeholder: "Note" })
+    });
+    const remove = button("Remove", () => {
+      if (!control.value || confirm("Remove this " + singular + "?")) {
+        edit(entryPath, null);
+        render();
+      }
+    });
+    label(remove, "Remove " + singular + " " + (index + 1));
+    const name = node("label", {}, (isUrl ? "URL " : "Note ") + (index + 1), control);
+    const entry = node("div", { className: "entry" }, name, remove);
+    if (isUrl) {
+      const link = node("a", { target: "_blank", rel: "noopener noreferrer" }, "Open URL");
+      const updateLink = () => {
+        const href = httpUrl(control.value);
+        link.hidden = !href;
+        if (href) link.href = href;
+        else link.removeAttribute("href");
+      };
+      control.addEventListener("input", updateLink);
+      updateLink();
+      entry.append(link);
+    }
+    section.append(entry);
+  });
+  return section;
+}
+
+function detail(task, path) {
+  const name = label(editor("input", task.name, [...path, "name"], {
+    className: "task-title", placeholder: "Task name", maxLength: 180,
+    oninput: null,
+    onchange(event) {
+      const input = event.currentTarget;
+      input.value = input.value.trim() || task.name;
+      edit([...path, "name"], input.value);
+    }
+  }), "Task name");
+  const description = editor("textarea", task.description, [...path, "description"], { rows: 5 });
+  return node("article", { className: "detail" },
+    node("a", { href: "#" }, "← Projects"),
+    node("h2", {}, name),
+    node("label", {}, "Description", description),
+    entries(task, path, "notes", "note", "Notes"),
+    entries(task, path, "urls", "URL", "URLs"),
+    button("Delete task", () => {
+      if (confirm("Delete this task?")) { edit(path, null); location.hash = ""; }
+    }, "secondary danger")
+  );
+}
+
+function render() {
+  needsRender = false;
+  $("title").value = workspace.title;
+  const [route, projectId, taskId] = location.hash.slice(1).split("/");
+  const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
+  const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
+  const view = route === "task" && task
+    ? detail(task, ["projects", projectId, "tasks", taskId])
+    : node("div", { className: "projects" }, ...Object.entries(workspace.projects).map(([id, value]) => projectCard(id, value)));
+  $("view").replaceChildren(view);
+}
+
+function setStatus(text, badge) {
+  $("status").textContent = text;
+  $("sync").textContent = badge;
+}
+
+async function request(credentials, method = "GET", body) {
+  return fetch(dataUrl, {
+    method, cache: "no-store",
+    headers: { Authorization: "Bearer " + credentials, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: body && JSON.stringify(body)
+  });
+}
+
+async function sync(credentials = token) {
+  if (syncing || !credentials) return false;
+  syncing = true;
+  $("connect-button").disabled = true;
+  $("disconnect").disabled = true;
+  setStatus("Syncing…", "Syncing…");
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await request(credentials);
+      if (!response.ok) throw new Error("GitHub returned " + response.status + ". Check the token and repository access.");
+      const file = await response.json();
+      const bytes = Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0));
+      const remote = JSON.parse(new TextDecoder().decode(bytes));
+      const batch = pending.slice();
+      for (const operation of batch) apply(remote, operation);
+      if (batch.length) {
+        const encoded = new TextEncoder().encode(JSON.stringify(remote, null, 2));
+        const chunks = [];
+        for (let offset = 0; offset < encoded.length; offset += 8192) {
+          chunks.push(String.fromCharCode(...encoded.subarray(offset, offset + 8192)));
+        }
+        const result = await request(credentials, "PUT", {
+          message: "Sync project changes", content: btoa(chunks.join("")), sha: file.sha
+        });
+        if (result.status === 409 || result.status === 422) continue;
+        if (!result.ok) throw new Error("GitHub returned " + result.status + ". Check the token has write access.");
+      }
+      pending.splice(0, batch.length);
+      for (const operation of pending) apply(remote, operation);
+      if (JSON.stringify(workspace) !== JSON.stringify(remote)) {
+        workspace = remote;
+        const active = document.activeElement;
+        needsRender = active === $("title") || ($("view").contains(active) && active.matches("input, textarea"));
+        if (!needsRender) render();
+      }
+      persist();
+      setStatus("Connected", "Synced");
+      if (pending.length && credentials === token) syncTimer = setTimeout(sync, 750);
+      return true;
+    }
+    throw new Error("GitHub could not save the changes. Sync will retry.");
+  } catch (error) {
+    setStatus(error.message, "Sync issue");
+    return false;
+  } finally {
+    syncing = false;
+    $("connect-button").disabled = false;
+    $("disconnect").disabled = !token;
+  }
+}
+
+$("title").oninput = (event) => edit(["title"], event.currentTarget.value);
+$("sync").onclick = () => {
+  $("disconnect").disabled = syncing || !token;
+  $("settings").showModal();
+  if (token) sync();
+};
+$("connect").onsubmit = async (event) => {
+  event.preventDefault();
+  const credentials = $("token").value.trim();
+  if (await sync(credentials)) {
+    token = credentials;
+    localStorage.setItem(tokenKey, token);
+    $("token").value = "";
+    $("disconnect").disabled = false;
+    $("settings").close();
+    if (pending.length) sync();
+  }
+};
+$("disconnect").onclick = () => {
+  token = "";
+  localStorage.removeItem(tokenKey);
+  setStatus("Disconnected", "Sync");
+  $("disconnect").disabled = true;
+};
+$("close").onclick = () => $("settings").close();
+window.addEventListener("hashchange", render);
+window.addEventListener("focus", () => sync());
+window.addEventListener("online", () => sync());
+document.addEventListener("focusout", () => {
+  if (needsRender) window.setTimeout(() => {
+    const active = document.activeElement;
+    if (needsRender && active !== $("title") && !($("view").contains(active) && active.matches("input, textarea"))) render();
+  }, 0);
+});
+setInterval(() => { if (!document.hidden) sync(); }, 20000);
+let lastDay = new Date().toDateString();
+setInterval(() => {
+  const day = new Date().toDateString();
+  if (day !== lastDay && !document.activeElement.matches("input, textarea")) {
+    lastDay = day;
+    render();
+  }
+}, 30000);
+render();
+setStatus("Connect this device", "Sync");
+if (token) sync();

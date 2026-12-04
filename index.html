@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Project Manager</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="toolbar">
+      <h1><input id="title" aria-label="Workspace title" placeholder="Workspace title" maxlength="100"></h1>
+      <button id="sync" type="button" class="secondary">Sync</button>
+    </header>
+    <div id="view"></div>
+  </main>
+  <dialog id="settings">
+    <form id="connect">
+      <h2>GitHub sync</h2>
+      <p id="status" role="status"></p>
+      <p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> for <strong>pm04-data</strong> with <strong>Contents: Read and write</strong>. Connect on each device.</p>
+      <label for="token">GitHub token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      <div class="actions">
+        <button type="submit" id="connect-button">Connect</button>
+        <button type="button" id="disconnect" class="secondary">Disconnect</button>
+        <button type="button" id="close" class="secondary">Close</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
