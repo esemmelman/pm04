@@ -27,7 +27,12 @@ let userId = null;
 let syncProblem = false;
 let sessionReady = false;
 let syncing = false;
+let syncAgain = false;
 let syncTimer;
+let workspaceChannel;
+let lastRevision = 0;
+let realtimeReady = false;
+let lastSyncAttempt = 0;
 let needsRender = false;
 let draggedTask;
 let projectScroll = 0;
@@ -114,8 +119,8 @@ function saveOperation(...operations) {
   for (const operation of operations) apply(workspace, operation);
   pending.push(...operations);
   persist();
-  clearTimeout(syncTimer);
-  if (userId) syncTimer = setTimeout(sync, 750);
+  showSyncControls();
+  queueSync();
 }
 
 function node(tag, properties = {}, ...children) {
@@ -735,18 +740,72 @@ function showSyncControls() {
   $("disconnect").hidden = !userId;
   $("disconnect").disabled = syncing;
   $("export-pending").hidden = !pending.length;
-  $("mobile-sync").hidden = !sessionReady || (Boolean(userId) && !syncProblem);
-  $("mobile-sync").textContent = userId ? "Check project sync" : "Sign in to load your projects";
+  const syncLink = $("sync-prompt");
+  const localChanges = !userId && pending.length > 0;
+  syncLink.hidden = !sessionReady || (Boolean(userId) && !syncProblem);
+  syncLink.textContent = userId ? "Check project sync" :
+    localChanges ? "Sign in to sync your edits" : "Sign in to load your projects";
 }
 
 function editingView(element) {
   return $("view").contains(element) && (element.matches("input, textarea") || element.closest(".note-panel"));
 }
 
+function refreshWorkspaceView() {
+  const active = document.activeElement;
+  if (active.matches(".new-task")) {
+    const { id, selectionStart, selectionEnd } = active;
+    render();
+    const input = $(id);
+    if (input) {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(selectionStart, selectionEnd);
+    }
+  } else if (editingView(active)) {
+    needsRender = true;
+  } else {
+    render();
+  }
+}
+
+function queueSync() {
+  if (!userId || syncTimer !== undefined) return;
+  syncTimer = setTimeout(() => {
+    syncTimer = undefined;
+    sync();
+  }, 80);
+}
+
+function watchWorkspace() {
+  const previous = workspaceChannel;
+  workspaceChannel = undefined;
+  realtimeReady = false;
+  if (previous) cloud.removeChannel(previous);
+  lastRevision = 0;
+  if (!userId) return;
+  const owner = userId;
+  const channel = cloud.channel("pm04-workspace-" + owner).on("postgres_changes", {
+    event: "UPDATE", schema: "public", table: "pm04_workspaces", filter: "user_id=eq." + owner
+  }, ({ new: row }) => {
+    if (workspaceChannel === channel && Number(row.revision) > lastRevision) queueSync();
+  });
+  workspaceChannel = channel;
+  channel.subscribe((status) => {
+    if (workspaceChannel !== channel) return;
+    realtimeReady = status === "SUBSCRIBED";
+    if (realtimeReady) queueSync();
+  });
+}
+
 async function sync() {
-  if (syncing || !userId) return false;
+  if (!userId) return false;
+  if (syncing) {
+    syncAgain = true;
+    return false;
+  }
   const owner = userId;
   syncing = true;
+  lastSyncAttempt = Date.now();
   showSyncControls();
   $("status").textContent = "Syncing…";
   try {
@@ -756,6 +815,7 @@ async function sync() {
       if (error) throw error;
       if (!row) throw new Error("This account has no pm04 workspace. Sign in with your PM03 account.");
       const remote = row.content;
+      let revision = row.revision;
       const batch = pending.slice();
       const recovered = new Set(remote.recoveredChanges || []);
       const changes = batch.filter((operation) => !recovered.has(operation.recoveryId));
@@ -766,18 +826,19 @@ async function sync() {
           .eq("user_id", owner).eq("revision", row.revision).select("revision").maybeSingle();
         if (updateError) throw updateError;
         if (!savedRow) continue;
+        revision = savedRow.revision;
       }
+      lastRevision = Number(revision);
       pending.splice(0, batch.length);
       for (const operation of pending) apply(remote, operation);
       if (JSON.stringify(workspace) !== JSON.stringify(remote)) {
         workspace = remote;
-        needsRender = Boolean(editingView(document.activeElement));
-        if (!needsRender) render();
+        refreshWorkspaceView();
       }
       persist();
       syncProblem = false;
       $("status").textContent = "Connected";
-      if (pending.length) syncTimer = setTimeout(sync, 750);
+      if (pending.length) queueSync();
       return true;
     }
     throw new Error("The workspace changed during sync. Sync will retry.");
@@ -788,6 +849,10 @@ async function sync() {
   } finally {
     syncing = false;
     showSyncControls();
+    if (syncAgain) {
+      syncAgain = false;
+      queueSync();
+    }
   }
 }
 
@@ -819,7 +884,9 @@ $("connect").onsubmit = async (event) => {
     });
     if (error) throw error;
     userId = data.user.id;
-    if (await sync()) $("settings").close();
+    const connected = await sync();
+    watchWorkspace();
+    if (connected) $("settings").close();
   } catch (error) {
     $("status").textContent = error.message;
   } finally {
@@ -835,6 +902,8 @@ $("disconnect").onclick = async () => {
     return;
   }
   userId = null;
+  watchWorkspace();
+  syncProblem = false;
   $("status").textContent = "Disconnected";
   showSyncControls();
 };
@@ -852,7 +921,9 @@ document.addEventListener("focusout", () => {
     if (needsRender && !editingView(active)) render();
   }, 0);
 });
-setInterval(() => { if (!document.hidden) sync(); }, 20000);
+setInterval(() => {
+  if (!document.hidden && !syncing && (!realtimeReady || Date.now() - lastSyncAttempt >= 20000)) sync();
+}, 3000);
 let lastDay = new Date().toDateString();
 setInterval(() => {
   const day = new Date().toDateString();
@@ -872,5 +943,8 @@ cloud.auth.getSession().then(({ data, error }) => {
   }
   userId = data.session?.user.id || null;
   showSyncControls();
-  if (userId) sync();
+  if (userId) {
+    watchWorkspace();
+    sync();
+  }
 });

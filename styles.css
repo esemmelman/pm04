@@ -48,15 +48,16 @@ button:disabled { opacity: .55; cursor: wait; }
 .project-page:hover { background: transparent; }
 .project-page::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border: 1px solid var(--accent); border-radius: 50%; }
 .project-page[aria-current="true"]::after { background: var(--accent); }
-.mobile-sync { display: none; }
+.sync-prompt { display: none; }
+main:has(.projects) .sync-prompt:not([hidden]) {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  font-size: .8rem;
+  color: var(--accent);
+}
 @media (hover: none), (max-width: 639px) {
-  main:has(.projects) .mobile-sync:not([hidden]) {
-    display: block;
-    width: fit-content;
-    margin: 4px auto 0;
-    font-size: .8rem;
-    color: var(--accent);
-  }
+  main:has(.projects) .sync-prompt:not([hidden]) { margin-inline: auto; }
 }
 @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
   main:has(.projects) { width: 100%; padding-inline: 12px; }
