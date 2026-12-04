@@ -299,20 +299,18 @@ function enableTaskTouch(link, sourceRow, source) {
   });
 }
 
-function dateCell(value, caption, onChange, onKeydown) {
-  const display = node("span");
-  const updateDisplay = () => {
-    display.textContent = date.value
-      ? new Date(date.value + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
-      : "Set date";
-  };
-  const date = label(node("input", {
+function calendarInput(value, caption, onChange, onKeydown, onInput) {
+  return label(node("input", {
     type: "date",
     value,
     onkeydown: onKeydown || null,
-    oninput() { updateDisplay(); },
-    onchange() { updateDisplay(); onChange(date.value); },
+    oninput: onInput || null,
+    onchange(event) {
+      onInput?.();
+      onChange(event.currentTarget.value);
+    },
     onclick(event) {
+      const date = event.currentTarget;
       if (!date.showPicker) return;
       try {
         date.showPicker();
@@ -320,6 +318,16 @@ function dateCell(value, caption, onChange, onKeydown) {
       } catch { /* Leave the browser's native click behavior available. */ }
     }
   }), caption);
+}
+
+function dateCell(value, caption, onChange, onKeydown) {
+  const display = node("span");
+  const updateDisplay = () => {
+    display.textContent = date.value
+      ? new Date(date.value + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
+      : "Set date";
+  };
+  const date = calendarInput(value, caption, onChange, onKeydown, updateDisplay);
   updateDisplay();
   const cell = node("td", {}, node("div", { className: "date" }, display, date));
   cell.onclick = (event) => { if (event.target !== date) date.click(); };
@@ -651,21 +659,33 @@ function gantt(projects, all) {
     for (let index = 0; index < days; index++) {
       const date = new Date(first + index * day);
       const caption = formattedDate(date);
-      const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-      const weekday = "SMTWTFS"[date.getUTCDay()];
-      ticks.append(label(node("div", { className: "gantt-date", title: caption, role: "group" },
-        node("span", {}, month), node("span", {}, String(date.getUTCDate())), node("span", {}, weekday)), caption));
+      const weekDay = date.getUTCDay();
+      if (!index || date.getUTCDate() === 1) {
+        const nextMonth = new Date(date);
+        nextMonth.setUTCMonth(date.getUTCMonth() + 1, 1);
+        const count = Math.min(days - index, (nextMonth - date) / day);
+        const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+        const band = node("div", { className: "gantt-month" }, node("span", {}, month));
+        band.style.gridColumn = (index + 1) + " / span " + count;
+        ticks.append(band);
+      }
+      const header = label(node("div", {
+        className: "gantt-date" + (weekDay === 0 || weekDay === 6 ? " weekend" : ""), title: caption, role: "group"
+      }, node("span", {}, String(date.getUTCDate())), node("span", {}, "SMTWTFS"[weekDay])), caption);
+      header.style.gridColumn = String(index + 1);
+      ticks.append(header);
     }
     return node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks);
   }
   const timeline = node("div", { className: "gantt-timeline" });
   timeline.style.setProperty("--gantt-days", days);
+  timeline.style.setProperty("--weekend-phase", (new Date(first).getUTCDay() + 1) % 7);
   if (!all || !groups.length) timeline.append(dateHeader());
   for (const group of groups) {
     if (all) timeline.append(node("h3", {}, group.title), dateHeader());
     if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
     for (const { id, taskId, task, start, end } of group.rows) {
-      const cell = node("div", { className: "gantt-track" });
+      const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
       if (Number.isFinite(end)) {
         const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
         const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
@@ -676,6 +696,20 @@ function gantt(projects, all) {
       } else {
         cell.append(node("span", { className: "gantt-empty" }, "No dates"));
       }
+      const due = calendarInput(task.due || "", "Due date for " + task.name, (value) => {
+        edit(["projects", id, "tasks", taskId, "due"], value);
+        render();
+      });
+      const dueCell = node("div", { className: "gantt-due" }, due);
+      dueCell.style.setProperty("--due-offset", task.due ? (Date.parse(task.due) - first) / day : 0);
+      cell.append(dueCell);
+      cell.onclick = (event) => {
+        if (event.target === due) return;
+        const bounds = cell.getBoundingClientRect();
+        const offset = Math.floor((event.clientX - bounds.left) / (bounds.width / days));
+        if (offset >= 0 && offset < days) dueCell.style.setProperty("--due-offset", offset);
+        due.click();
+      };
       timeline.append(node("div", { className: "gantt-row" },
         node("a", { href: "#task/" + id + "/" + taskId }, task.name), cell));
     }
@@ -793,6 +827,7 @@ function render() {
   needsRender = false;
   const previous = $("view").querySelector(".projects");
   if (previous) projectScroll = previous.scrollLeft;
+  const ganttScroll = $("view").querySelector(".gantt-scroll")?.scrollLeft || 0;
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
@@ -814,6 +849,8 @@ function render() {
   $("view").replaceChildren(view);
   const strip = view.querySelector(".projects");
   if (strip) strip.scrollLeft = projectScroll;
+  const chart = view.querySelector(".gantt-scroll");
+  if (chart) chart.scrollLeft = ganttScroll;
 }
 
 function showSyncControls() {
