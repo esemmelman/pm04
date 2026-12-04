@@ -23,6 +23,7 @@ let syncing = false;
 let syncTimer;
 let needsRender = false;
 let draggedTask;
+let projectScroll = 0;
 const taskDrafts = new Map();
 
 function apply(target, { path, value, move }) {
@@ -49,9 +50,9 @@ function edit(path, value) {
   saveOperation({ path, value });
 }
 
-function saveOperation(operation) {
-  apply(workspace, operation);
-  pending.push(operation);
+function saveOperation(...operations) {
+  for (const operation of operations) apply(workspace, operation);
+  pending.push(...operations);
   persist();
   clearTimeout(syncTimer);
   if (token) syncTimer = setTimeout(sync, 750);
@@ -172,13 +173,17 @@ function dateCell(value, caption, onChange, onKeydown) {
   return cell;
 }
 
-function projectCard(id, project) {
+function projectCard(id, project, first) {
   const path = ["projects", id];
   const tasks = orderedTasks(project);
   const title = label(editor("input", project.title, [...path, "title"], {
     className: "project-title", placeholder: "Project title", maxLength: 100
   }), "Project title");
   const heading = node("div", { className: "project-head" }, node("h2", {}, title));
+  if (first) {
+    heading.prepend(button("Gantt", () => { location.hash = "gantt/project/" + id; }, "gantt-button"));
+    heading.append(button("Gantt All", () => { location.hash = "gantt/all"; }, "gantt-button"));
+  }
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
   sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
@@ -190,10 +195,17 @@ function projectCard(id, project) {
   const body = node("tbody");
   for (const [taskId, task] of tasks) {
     const taskPath = [...path, "tasks", taskId];
-    const days = daysLeft(task.due);
+    const days = task.complete ? task.completedDays ?? null : daysLeft(task.due);
     const complete = label(node("input", {
       type: "checkbox", checked: task.complete,
-      onchange(event) { edit([...taskPath, "complete"], event.currentTarget.checked); render(); }
+      onchange(event) {
+        const checked = event.currentTarget.checked;
+        saveOperation(
+          { path: [...taskPath, "complete"], value: checked },
+          { path: [...taskPath, "completedDays"], value: checked ? daysLeft(task.due) : null }
+        );
+        render();
+      }
     }), "Complete " + task.name);
     const link = node("a", { href: "#task/" + id + "/" + taskId, draggable: false }, task.name);
     const row = node("tr", {
@@ -227,7 +239,7 @@ function projectCard(id, project) {
     if (!taskName) return;
     edit([...path, "tasks", crypto.randomUUID()], {
       name: taskName, due: draftDate.querySelector("input").value || today(),
-      complete: false, description: "", notes: {}, urls: {}
+      start: today(), complete: false, description: "", notes: {}, urls: {}
     });
     taskDrafts.delete(id);
     render();
@@ -322,6 +334,7 @@ function detail(task, path) {
   return node("article", { className: "detail" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, name),
+    node("label", { className: "start-date" }, "Start date", editor("input", task.start || "", [...path, "start"], { type: "date" })),
     node("label", {}, "Description", description),
     entries(task, path, "notes", "note", "Notes"),
     entries(task, path, "urls", "URL", "URLs"),
@@ -331,15 +344,82 @@ function detail(task, path) {
   );
 }
 
+function gantt(projects, all) {
+  const day = 86400000;
+  const groups = projects.map(([id, project]) => ({
+    title: project.title || "Untitled project",
+    rows: orderedTasks(project).map(([taskId, task]) => {
+      const due = Date.parse(task.due);
+      const start = Date.parse(task.start);
+      const end = Number.isFinite(due) ? due : start;
+      return { id, taskId, task, start: Number.isFinite(start) ? Math.min(start, end) : end, end };
+    })
+  }));
+  const chart = node("article", { className: "gantt-view" },
+    node("a", { href: "#" }, "← Projects"),
+    node("h2", {}, all ? "Gantt All" : "Gantt · " + groups[0].title));
+  const dated = groups.flatMap((group) => group.rows).filter((row) => Number.isFinite(row.end));
+  const first = dated.reduce((min, row) => Math.min(min, row.start), Infinity);
+  const last = dated.reduce((max, row) => Math.max(max, row.end), -Infinity);
+  const span = Math.max(7, (last - first) / day + 1);
+  const step = Math.ceil(span / 7);
+  const range = step * 7 * day;
+  const ticks = node("div", { className: "gantt-ticks" });
+  const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+  if (dated.length) {
+    const multipleYears = new Date(first).getUTCFullYear() !== new Date(first + 6 * step * day).getUTCFullYear();
+    const dateLabel = new Intl.DateTimeFormat(undefined, {
+      month: "short", day: "numeric", year: multipleYears ? "2-digit" : undefined, timeZone: "UTC"
+    });
+    for (let index = 0; index < 7; index++) ticks.append(node("span", {}, dateLabel.format(first + index * step * day)));
+  }
+  const timeline = node("div", { className: "gantt-timeline" },
+    node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
+  for (const group of groups) {
+    if (all) timeline.append(node("h3", {}, group.title));
+    if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
+    for (const { id, taskId, task, start, end } of group.rows) {
+      const cell = node("div", { className: "gantt-track" });
+      if (Number.isFinite(end)) {
+        const summary = start === end ? fullDate.format(end) : fullDate.format(start) + " – " + fullDate.format(end);
+        const bar = node("span", { className: "gantt-bar" + (task.complete ? " done" : "") + (start === end ? " milestone" : ""), title: summary });
+        bar.style.left = ((start - first) / range * 100) + "%";
+        if (start !== end) bar.style.width = ((end - start + day) / range * 100) + "%";
+        bar.setAttribute("role", "img");
+        bar.setAttribute("aria-label", summary);
+        cell.append(bar);
+      } else {
+        cell.append(node("span", { className: "gantt-empty" }, "No dates"));
+      }
+      timeline.append(node("div", { className: "gantt-row" },
+        node("a", { href: "#task/" + id + "/" + taskId }, task.name), cell));
+    }
+  }
+  chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
+  return chart;
+}
+
 function render() {
   needsRender = false;
+  const previous = $("view").querySelector(".projects");
+  if (previous) projectScroll = previous.scrollLeft;
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
-  const view = route === "task" && task
-    ? detail(task, ["projects", projectId, "tasks", taskId])
-    : node("div", { className: "projects" }, ...Object.entries(workspace.projects).map(([id, value]) => projectCard(id, value)));
+  const projects = Object.entries(workspace.projects);
+  let view;
+  if (route === "task" && task) {
+    view = detail(task, ["projects", projectId, "tasks", taskId]);
+  } else if (route === "gantt" && projectId === "all") {
+    view = gantt(projects, true);
+  } else if (route === "gantt" && projectId === "project" && Object.hasOwn(workspace.projects, taskId)) {
+    view = gantt([[taskId, workspace.projects[taskId]]], false);
+  } else {
+    view = label(node("div", { className: "projects", tabIndex: 0, role: "region" },
+      ...projects.map(([id, value], index) => projectCard(id, value, index === 0))), "Projects");
+  }
   $("view").replaceChildren(view);
+  if (view.classList.contains("projects")) view.scrollLeft = projectScroll;
 }
 
 async function request(credentials, method = "GET", body) {
