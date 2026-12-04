@@ -823,9 +823,11 @@ function gantt(projects, all) {
       if (offset >= 0 && offset < days) dueCell.style.setProperty("--due-offset", offset);
       due.click();
     };
-    const taskLabel = node("div", { className: "gantt-task" }, node("a", { href: "#task/" + id + "/" + taskId }, task.name));
-    if (all) taskLabel.append(" (" + projectName + ")");
-    taskLabel.append(node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
+    const projectText = all ? " (" + projectName + ")" : "";
+    const taskLabel = node("div", { className: "gantt-task" },
+      node("span", { className: "gantt-task-name", title: task.name + projectText },
+        node("a", { href: "#task/" + id + "/" + taskId }, task.name), projectText),
+      node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
     timeline.append(node("div", { className: "gantt-row" }, taskLabel, cell));
   }
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));

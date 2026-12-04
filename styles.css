@@ -63,6 +63,7 @@ main:has(.projects) .sync-prompt:not([hidden]) {
   main:has(.projects) .sync-prompt:not([hidden]) { margin-inline: auto; }
 }
 @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+  :root { --gantt-task-width: 300px; }
   main:has(.projects) { width: 100%; padding-inline: 12px; }
   .projects { grid-auto-columns: minmax(300px, 1fr); }
   .project-pages { display: none; }
@@ -190,9 +191,10 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 }
 .gantt-row { display: grid; grid-template-columns: var(--gantt-task-width) 1fr; border-bottom: 1px solid #dce1de; }
 .gantt-row > :first-child { position: sticky; left: 0; z-index: 3; padding: 6px 8px; overflow-wrap: anywhere; background: #fff; border-right: 1px solid #929d97; }
-.gantt-row > .gantt-task { padding-block: 2px; line-height: 1.2; }
+.gantt-row > .gantt-task { display: flex; align-items: center; gap: .3em; padding-block: 2px; line-height: 1.2; }
+.gantt-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gantt-task a { text-decoration: none; }
-.gantt-days-left { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gantt-days-left { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gantt-header { position: sticky; top: 0; z-index: 4; background: #fff7d6; font-weight: 700; }
 .gantt-header > :first-child { display: flex; align-items: center; background: inherit; }
 .gantt-ticks { display: grid; grid-template-columns: repeat(var(--gantt-days), var(--gantt-day-width)); }
@@ -256,3 +258,4 @@ main:has(.gantt-view) { width: 100%; margin-inline: 0; padding-inline: var(--gan
 .gantt-due input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .gantt-due input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }
 .gantt-empty { display: block; margin: 0; padding: 6px 8px; color: #52675f; }
+.gantt-track .gantt-empty { padding-block: 2px; white-space: nowrap; }
