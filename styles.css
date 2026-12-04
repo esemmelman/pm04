@@ -59,8 +59,8 @@ button:disabled { opacity: .55; cursor: wait; }
   }
 }
 @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
-  main:has(.projects) { width: min(840px, 100%); }
-  .projects { grid-auto-columns: calc((100% - 9px) / 2); }
+  main:has(.projects) { width: 100%; padding-inline: 12px; }
+  .projects { grid-auto-columns: minmax(300px, 1fr); }
   .project-pages { display: none; }
 }
 .project + .project::before {
