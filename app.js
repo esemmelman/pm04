@@ -22,8 +22,14 @@ let token = localStorage.getItem(tokenKey) || "";
 let syncing = false;
 let syncTimer;
 let needsRender = false;
+let draggedTask;
+const taskDrafts = new Map();
 
-function apply(target, { path, value }) {
+function apply(target, { path, value, move }) {
+  if (move) {
+    moveTask(target, move);
+    return;
+  }
   if (path.at(-3) === "urls" && path.length === 7) {
     const urls = path.slice(0, -2).reduce((node, key) => node?.[key], target);
     const id = path.at(-2);
@@ -40,7 +46,10 @@ function persist() {
 }
 
 function edit(path, value) {
-  const operation = { path, value };
+  saveOperation({ path, value });
+}
+
+function saveOperation(operation) {
   apply(workspace, operation);
   pending.push(operation);
   persist();
@@ -71,18 +80,74 @@ function editor(tag, value, path, options = {}) {
   });
 }
 
-function daysLeft(date) {
-  if (!date) return null;
+function today() {
   const now = new Date();
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  return (Date.parse(date) - today) / 86400000;
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
 }
 
-function dateCell(task, path) {
+function daysLeft(date) {
+  return date ? (Date.parse(date) - Date.parse(today())) / 86400000 : null;
+}
+
+function orderedTasks(project) {
+  const positions = new Map((project.order || []).map((id, index) => [id, index]));
+  return Object.entries(project.tasks).sort(([idA, a], [idB, b]) =>
+    (positions.get(idA) ?? Infinity) - (positions.get(idB) ?? Infinity) ||
+    (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) || 0
+  );
+}
+
+function moveTask(target, { from, taskId, to, anchor, after }) {
+  const source = target.projects[from];
+  const destination = target.projects[to];
+  const task = source?.tasks[taskId];
+  if (!task || !destination || taskId === anchor) return;
+  const order = orderedTasks(destination).map(([id]) => id).filter((id) => id !== taskId);
+  const index = order.indexOf(anchor);
+  order.splice(index < 0 ? order.length : index + Number(after), 0, taskId);
+  if (source !== destination) {
+    destination.tasks[taskId] = task;
+    delete source.tasks[taskId];
+    if (source.order) source.order = source.order.filter((id) => id !== taskId);
+  }
+  destination.order = order;
+}
+
+function enableDrop(row, projectId, anchor) {
+  row.ondragover = (event) => {
+    if (!draggedTask || draggedTask.taskId === anchor) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = row.getBoundingClientRect();
+    row.dataset.drop = anchor && event.clientY >= bounds.top + bounds.height / 2 ? "after" : "before";
+  };
+  row.ondragleave = (event) => {
+    if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
+  };
+  row.ondrop = (event) => {
+    const position = row.dataset.drop;
+    delete row.dataset.drop;
+    if (!draggedTask || !position) return;
+    event.preventDefault();
+    saveOperation({ move: { ...draggedTask, to: projectId, anchor, after: position === "after" } });
+    draggedTask = undefined;
+    render();
+  };
+}
+
+function dateCell(value, caption, onChange, onKeydown) {
+  const display = node("span");
+  const updateDisplay = () => {
+    display.textContent = date.value
+      ? new Date(date.value + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
+      : "Set date";
+  };
   const date = label(node("input", {
     type: "date",
-    value: task.due,
-    onchange() { edit([...path, "due"], date.value); render(); },
+    value,
+    onkeydown: onKeydown || null,
+    oninput() { updateDisplay(); },
+    onchange() { updateDisplay(); onChange(date.value); },
     onclick(event) {
       if (!date.showPicker) return;
       try {
@@ -90,27 +155,27 @@ function dateCell(task, path) {
         event.preventDefault();
       } catch { /* Leave the browser's native click behavior available. */ }
     }
-  }), "Due date for " + task.name);
-  const displayed = task.due
-    ? new Date(task.due + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
-    : "Set date";
-  const cell = node("td", {}, node("div", { className: "date" }, displayed, date));
+  }), caption);
+  updateDisplay();
+  const cell = node("td", {}, node("div", { className: "date" }, display, date));
   cell.onclick = (event) => { if (event.target !== date) date.click(); };
   return cell;
 }
 
 function projectCard(id, project) {
   const path = ["projects", id];
-  const tasks = Object.entries(project.tasks).sort(([, a], [, b]) =>
-    (daysLeft(a.due) ?? Infinity) - (daysLeft(b.due) ?? Infinity) || 0
-  );
+  const tasks = orderedTasks(project);
   const title = label(editor("input", project.title, [...path, "title"], {
     className: "project-title", placeholder: "Project title", maxLength: 100
   }), "Project title");
   const heading = node("div", { className: "project-head" }, node("h2", {}, title));
+  const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
+  sort.title = "Sort by days left";
+  const daysHeader = node("th", { scope: "col" }, sort);
+  daysHeader.setAttribute("aria-sort", project.order ? "none" : "ascending");
   const table = node("table", {}, node("thead", {},
     node("tr", {}, label(node("th", { scope: "col" }), "Complete"),
-      ...["Task", "Due Date", "Days Left"].map((text) => node("th", { scope: "col" }, text)))
+      node("th", { scope: "col" }, "Task"), node("th", { scope: "col" }, "Due Date"), daysHeader)
   ));
   const body = node("tbody");
   for (const [taskId, task] of tasks) {
@@ -120,11 +185,43 @@ function projectCard(id, project) {
       type: "checkbox", checked: task.complete,
       onchange(event) { edit([...taskPath, "complete"], event.currentTarget.checked); render(); }
     }), "Complete " + task.name);
-    const link = node("a", { href: "#task/" + id + "/" + taskId }, task.name);
-    body.append(node("tr", { className: task.complete ? "done" : days < 0 ? "overdue" : "" },
-      node("td", {}, complete), node("td", {}, link), dateCell(task, taskPath),
+    const link = node("a", { href: "#task/" + id + "/" + taskId, draggable: false }, task.name);
+    const row = node("tr", {
+      className: task.complete ? "done" : days < 0 ? "overdue" : "",
+      draggable: true,
+      ondragstart(event) {
+        draggedTask = { from: id, taskId };
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", task.name);
+      },
+      ondragend() {
+        draggedTask = undefined;
+        $("view").querySelectorAll("tr[data-drop]").forEach((row) => delete row.dataset.drop);
+      }
+    },
+      node("td", {}, complete), node("td", {}, link), dateCell(task.due, "Due date for " + task.name, (due) => {
+        edit([...taskPath, "due"], due);
+        render();
+      }),
       node("td", {}, days === null ? "—" : String(days))
-    ));
+    );
+    enableDrop(row, id, taskId);
+    body.append(row);
+  }
+  const draft = taskDrafts.get(id) || { name: "", due: "" };
+  taskDrafts.set(id, draft);
+  function addTask(event) {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    const taskName = name.value.trim();
+    if (!taskName) return;
+    edit([...path, "tasks", crypto.randomUUID()], {
+      name: taskName, due: draftDate.querySelector("input").value || today(),
+      complete: false, description: "", notes: {}, urls: {}
+    });
+    taskDrafts.delete(id);
+    render();
+    $(name.id).focus();
   }
   const name = label(node("input", {
     id: "new-task-" + id,
@@ -132,22 +229,15 @@ function projectCard(id, project) {
     placeholder: "New task",
     enterKeyHint: "enter",
     maxLength: 180,
-    onkeydown(event) {
-      if (event.key !== "Enter" || event.isComposing) return;
-      event.preventDefault();
-      const taskName = name.value.trim();
-      if (!taskName) return;
-      edit([...path, "tasks", crypto.randomUUID()], {
-        name: taskName, due: "", complete: false, description: "", notes: {}, urls: {}
-      });
-      name.value = "";
-      render();
-      $(name.id).focus();
-    }
+    value: draft.name,
+    oninput() { draft.name = name.value; },
+    onkeydown: addTask
   }), "New task");
-  body.append(node("tr", { className: "new-task-row" },
-    node("td"), node("td", {}, name), node("td"), node("td")
-  ));
+  const draftDate = dateCell(draft.due, "Due date for new task", (due) => { draft.due = due; }, addTask);
+  const newRow = node("tr", { className: "new-task-row" },
+    node("td"), node("td", {}, name), draftDate, node("td"));
+  enableDrop(newRow, id);
+  body.append(newRow);
   table.append(body);
   return node("section", { className: "project" }, heading, table);
 }
@@ -233,7 +323,6 @@ function detail(task, path) {
 
 function render() {
   needsRender = false;
-  const drafts = Array.from($("view").querySelectorAll(".new-task"), (input) => [input.id, input.value]);
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
@@ -241,10 +330,6 @@ function render() {
     ? detail(task, ["projects", projectId, "tasks", taskId])
     : node("div", { className: "projects" }, ...Object.entries(workspace.projects).map(([id, value]) => projectCard(id, value)));
   $("view").replaceChildren(view);
-  for (const [id, value] of drafts) {
-    const input = $(id);
-    if (input) input.value = value;
-  }
 }
 
 async function request(credentials, method = "GET", body) {
