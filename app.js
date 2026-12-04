@@ -156,6 +156,10 @@ function daysLeft(date) {
   return date ? (Date.parse(date) - Date.parse(today())) / 86400000 : null;
 }
 
+function taskDaysLeft(task) {
+  return task.complete ? task.completedDays ?? null : daysLeft(task.due);
+}
+
 function orderedTasks(project) {
   const positions = new Map((project.order || []).map((id, index) => [id, index]));
   return Object.entries(project.tasks).sort(([idA, a], [idB, b]) =>
@@ -393,7 +397,7 @@ function projectCard(id, project, onNamed) {
   const body = node("tbody");
   for (const [taskId, task] of tasks) {
     const taskPath = [...path, "tasks", taskId];
-    const days = task.complete ? task.completedDays ?? null : daysLeft(task.due);
+    const days = taskDaysLeft(task);
     const complete = label(node("input", {
       type: "checkbox", checked: task.complete,
       onchange(event) {
@@ -810,7 +814,10 @@ function gantt(projects, all) {
         due.click();
       };
       timeline.append(node("div", { className: "gantt-row" },
-        node("a", { href: "#task/" + id + "/" + taskId }, task.name), cell));
+        node("div", { className: "gantt-task" },
+          node("a", { href: "#task/" + id + "/" + taskId }, task.name),
+          node("span", { className: "gantt-days-left" }, " - " + (taskDaysLeft(task) ?? "—"))),
+        cell));
     }
   }
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
