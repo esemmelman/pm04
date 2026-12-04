@@ -160,10 +160,14 @@ function taskDaysLeft(task) {
   return task.complete ? task.completedDays ?? null : daysLeft(task.due);
 }
 
+function compareDueDates(a, b) {
+  return (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) || 0;
+}
+
 function orderedTasks(project) {
   const positions = new Map((project.order || []).map((id, index) => [id, index]));
   return Object.entries(project.tasks).sort(([idA, a], [idB, b]) =>
-    (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) ||
+    compareDueDates(a, b) ||
     (positions.get(idA) ?? Infinity) - (positions.get(idB) ?? Infinity) || 0
   );
 }
@@ -734,19 +738,17 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
 
 function gantt(projects, all) {
   const day = 86400000;
-  const groups = projects.map(([id, project]) => ({
-    title: project.title || "Untitled project",
-    rows: orderedTasks(project).map(([taskId, task]) => {
-      const due = Date.parse(task.due);
-      const start = Date.parse(task.start);
-      const end = Number.isFinite(due) ? due : start;
-      return { id, taskId, task, start: Number.isFinite(start) ? Math.min(start, end) : end, end };
-    })
-  }));
+  const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => {
+    const due = Date.parse(task.due);
+    const start = Date.parse(task.start);
+    const end = Number.isFinite(due) ? due : start;
+    return { id, taskId, task, projectName: project.title || "Untitled project",
+      start: Number.isFinite(start) ? Math.min(start, end) : end, end };
+  })).sort((a, b) => compareDueDates(a.task, b.task));
   const chart = node("article", { className: "gantt-view" },
     node("a", { href: "#" }, "← Projects"),
-    node("h2", {}, all ? "Gantt All" : "Gantt · " + groups[0].title));
-  const dated = groups.flatMap((group) => group.rows).filter((row) => Number.isFinite(row.end));
+    node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
+  const dated = tasks.filter((row) => Number.isFinite(row.end));
   const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.start), Infinity) - 3 * day : Date.parse(today());
   const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.end), first) + 7 * day : first;
   const days = Math.max(7, (last - first) / day + 1);
@@ -778,47 +780,42 @@ function gantt(projects, all) {
     }
     return node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks);
   }
-  const timeline = node("div", { className: "gantt-timeline" });
+  const timeline = node("div", { className: "gantt-timeline" }, dateHeader());
   timeline.style.setProperty("--gantt-days", days);
   timeline.style.setProperty("--weekend-phase", (new Date(first).getUTCDay() + 1) % 7);
-  if (!all || !groups.length) timeline.append(dateHeader());
-  for (const group of groups) {
-    if (all) timeline.append(node("h3", {}, group.title), dateHeader());
-    if (!group.rows.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
-    for (const { id, taskId, task, start, end } of group.rows) {
-      const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
-      const changeDue = (value) => {
-        edit(["projects", id, "tasks", taskId, "due"], value);
-        render();
-      };
-      if (Number.isFinite(end)) {
-        const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
-        const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
-        const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
-        bar.style.setProperty("--task-offset", (start - first) / day);
-        bar.style.setProperty("--task-duration", (end - start) / day + 1);
-        cell.append(bar);
-        enableGanttDrag(cell, bar, { first, days, task, changeDue });
-      } else {
-        cell.append(node("span", { className: "gantt-empty" }, "No dates"));
-      }
-      const due = calendarInput(task.due || "", "Due date for " + task.name, changeDue);
-      const dueCell = node("div", { className: "gantt-due" }, due);
-      dueCell.style.setProperty("--due-offset", task.due ? (Date.parse(task.due) - first) / day : 0);
-      cell.append(dueCell);
-      cell.onclick = (event) => {
-        if (event.target === due) return;
-        const bounds = cell.getBoundingClientRect();
-        const offset = Math.floor((event.clientX - bounds.left) / (bounds.width / days));
-        if (offset >= 0 && offset < days) dueCell.style.setProperty("--due-offset", offset);
-        due.click();
-      };
-      timeline.append(node("div", { className: "gantt-row" },
-        node("div", { className: "gantt-task" },
-          node("a", { href: "#task/" + id + "/" + taskId }, task.name),
-          node("span", { className: "gantt-days-left" }, " - " + (taskDaysLeft(task) ?? "—"))),
-        cell));
+  if (!tasks.length) timeline.append(node("p", { className: "gantt-empty" }, "No tasks"));
+  for (const { id, taskId, task, projectName, start, end } of tasks) {
+    const cell = node("div", { className: "gantt-track", title: "Change due date for " + task.name });
+    const changeDue = (value) => {
+      edit(["projects", id, "tasks", taskId, "due"], value);
+      render();
+    };
+    if (Number.isFinite(end)) {
+      const dates = start === end ? formattedDate(end) : formattedDate(start) + " – " + formattedDate(end);
+      const summary = (task.complete ? "Complete" : "Incomplete") + " · " + dates;
+      const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
+      bar.style.setProperty("--task-offset", (start - first) / day);
+      bar.style.setProperty("--task-duration", (end - start) / day + 1);
+      cell.append(bar);
+      enableGanttDrag(cell, bar, { first, days, task, changeDue });
+    } else {
+      cell.append(node("span", { className: "gantt-empty" }, "No dates"));
     }
+    const due = calendarInput(task.due || "", "Due date for " + task.name, changeDue);
+    const dueCell = node("div", { className: "gantt-due" }, due);
+    dueCell.style.setProperty("--due-offset", task.due ? (Date.parse(task.due) - first) / day : 0);
+    cell.append(dueCell);
+    cell.onclick = (event) => {
+      if (event.target === due) return;
+      const bounds = cell.getBoundingClientRect();
+      const offset = Math.floor((event.clientX - bounds.left) / (bounds.width / days));
+      if (offset >= 0 && offset < days) dueCell.style.setProperty("--due-offset", offset);
+      due.click();
+    };
+    const taskLabel = node("div", { className: "gantt-task" }, node("a", { href: "#task/" + id + "/" + taskId }, task.name));
+    if (all) taskLabel.append(" (" + projectName + ")");
+    taskLabel.append(node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
+    timeline.append(node("div", { className: "gantt-row" }, taskLabel, cell));
   }
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
@@ -933,7 +930,7 @@ function render() {
   needsRender = false;
   const previous = $("view").querySelector(".projects");
   if (previous) projectScroll = previous.scrollLeft;
-  const ganttScroll = $("view").querySelector(".gantt-scroll")?.scrollLeft || 0;
+  const { scrollLeft: ganttLeft = 0, scrollTop: ganttTop = 0 } = $("view").querySelector(".gantt-scroll") || {};
   const [route, projectId, taskId] = location.hash.slice(1).split("/");
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
@@ -956,7 +953,7 @@ function render() {
   const strip = view.querySelector(".projects");
   if (strip) strip.scrollLeft = projectScroll;
   const chart = view.querySelector(".gantt-scroll");
-  if (chart) chart.scrollLeft = ganttScroll;
+  if (chart) chart.scrollTo(ganttLeft, ganttTop);
 }
 
 function showSyncControls() {
