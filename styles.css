@@ -42,8 +42,8 @@ table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { padding: 1px 4px; border: 1px solid #dce1de; border-inline-color: #929d97; text-align: center; }
 th { height: 21px; color: #34453e; font-size: .72rem; background: #fff7d6; }
 th:first-child { width: 27px; }
-th:nth-child(3) { width: 81px; }
-th:last-child { width: 56px; }
+th:nth-child(3) { width: 64px; }
+th:last-child { width: 42px; }
 td { height: 22px; font-size: .8rem; }
 tbody tr:not(.new-task-row) td { font-weight: 700; }
 td:last-child { font-variant-numeric: tabular-nums; }
