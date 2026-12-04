@@ -32,6 +32,17 @@ button:disabled { opacity: .55; cursor: wait; }
   scrollbar-color: #929d97 #f1f3f2;
 }
 .project { position: relative; min-width: 0; scroll-snap-align: start; }
+.project[draggable] .project-head { cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.project[draggable] .project-title { cursor: inherit; }
+.project[data-project-dragging] .project-head { background: #3d7962; }
+.project[data-project-drop]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-inline-start: 3px solid var(--accent);
+  pointer-events: none;
+}
+.project[data-project-drop="after"]::after { inset: 0 0 0 auto; }
 .project-pages { display: flex; flex-wrap: wrap; justify-content: center; }
 .project-page { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
 .project-page:hover { background: transparent; }

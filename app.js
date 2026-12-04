@@ -42,19 +42,35 @@ function isBlankProject(project) {
     ![project.tasks, project.notes, project.urls].some((entries) => entries && Object.keys(entries).length);
 }
 
-function projectEntries(target) {
+function orderedProjectIds(target) {
   const ids = Object.keys(target.projects);
   const additional = ids.filter((id) => !projectOrder.includes(id))
     .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-  const entries = [...projectOrder.filter((id) => Object.hasOwn(target.projects, id)), ...additional]
+  return [...new Set([...(target.projectOrder || []), ...projectOrder, ...additional])]
+    .filter((id) => Object.hasOwn(target.projects, id));
+}
+
+function projectEntries(target) {
+  const ids = orderedProjectIds(target);
+  const entries = ids
     .map((id) => [id, target.projects[id]]);
   const lastUsed = entries.findLastIndex(([, project]) => !isBlankProject(project));
   if (lastUsed + 1 < entries.length) return entries.slice(0, lastUsed + 2);
-  const lastNumber = additional.reduce((max, id) => Math.max(max, Number(/^project-(\d+)$/.exec(id)?.[1]) || 0), projectOrder.length);
+  const lastNumber = [...ids, ...(target.deletedProjects || [])]
+    .reduce((max, id) => Math.max(max, Number(/^project-(\d+)$/.exec(id)?.[1]) || 0), projectOrder.length);
   return [...entries, ["project-" + (lastNumber + 1), blankProject()]];
 }
 
-function apply(target, { path, value, move }) {
+function apply(target, { path, value, move, projectMove }) {
+  if (projectMove) {
+    const { id, anchor, after } = projectMove;
+    const ids = orderedProjectIds(target);
+    if (!ids.includes(id) || !ids.includes(anchor) || id === anchor) return;
+    ids.splice(ids.indexOf(id), 1);
+    ids.splice(ids.indexOf(anchor) + Number(after), 0, id);
+    target.projectOrder = ids;
+    return;
+  }
   if (move) {
     moveTask(target, move);
     return;
@@ -65,6 +81,13 @@ function apply(target, { path, value, move }) {
     if (typeof urls?.[id] === "string") urls[id] = { address: urls[id], name: "" };
   }
   const [root, projectId, field] = path;
+  if (root === "projects" && target.deletedProjects?.includes(projectId)) return;
+  if (root === "projects" && path.length === 2 && value === null) {
+    delete target.projects[projectId];
+    target.deletedProjects = [...(target.deletedProjects || []), projectId];
+    if (target.projectOrder) target.projectOrder = target.projectOrder.filter((id) => id !== projectId);
+    return;
+  }
   const startsProject = field === "title" || field === "description" ||
     (path.length === 4 && ["tasks", "notes", "urls"].includes(field));
   if (root === "projects" && startsProject && value !== null && /^project-\d+$/.test(projectId) &&
@@ -218,6 +241,7 @@ function projectCard(id, project) {
   const title = node("a", {
     className: project.title ? "project-title" : "project-title untitled",
     href: "#project/" + id,
+    draggable: false,
     title: project.title || "Name this project"
   }, project.title || "Project name");
   const heading = node("div", { className: "project-head" },
@@ -461,9 +485,10 @@ function detail(item, path) {
     entries(item, path, "notes", "note", "Notes"),
     entries(item, path, "urls", "URL", "URLs")
   );
-  if (!project) {
-    page.append(button("Delete task", () => {
-      if (confirm("Delete this task?")) { edit(path, null); location.hash = ""; }
+  if (!project || Object.hasOwn(workspace.projects, path[1])) {
+    page.append(button(project ? "Delete project" : "Delete task", () => {
+      const question = project ? "Delete this project and all its tasks, notes, and URLs?" : "Delete this task?";
+      if (confirm(question)) { edit(path, null); location.hash = ""; }
     }, "secondary danger"));
   }
   return page;
@@ -526,8 +551,91 @@ function gantt(projects, all) {
 function projectBoard(projects) {
   const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }), "Projects");
   const nav = label(node("nav", { className: "project-pages" }), "Choose project");
+  const activeIds = projects.filter(([, project]) => !isBlankProject(project)).map(([id]) => id);
+  let sourceId;
+
+  function placeProject(id, anchor) {
+    if (!anchor || id === anchor) return;
+    const after = activeIds.indexOf(id) < activeIds.indexOf(anchor);
+    saveOperation({ projectMove: { id, anchor, after } });
+    render();
+  }
+
+  function enableProjectDrag(card, id, name) {
+    card.draggable = true;
+    card.ondragstart = (event) => {
+      if (event.target !== card) return;
+      sourceId = id;
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", name);
+    };
+    card.ondragend = () => {
+      sourceId = undefined;
+      strip.querySelectorAll("[data-project-drop]").forEach((target) => delete target.dataset.projectDrop);
+    };
+    card.ondragover = (event) => {
+      if (!sourceId || sourceId === id) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      card.dataset.projectDrop = activeIds.indexOf(sourceId) < activeIds.indexOf(id) ? "after" : "before";
+    };
+    card.ondragleave = (event) => {
+      if (!card.contains(event.relatedTarget)) delete card.dataset.projectDrop;
+    };
+    card.ondrop = (event) => {
+      if (!sourceId || sourceId === id) return;
+      event.preventDefault();
+      placeProject(sourceId, id);
+    };
+    const heading = card.querySelector(".project-head");
+    const title = heading.querySelector(".project-title");
+    title.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
+    const neighbor = (direction) => activeIds[activeIds.indexOf(id) + direction];
+    title.onkeydown = (event) => {
+      if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      placeProject(id, neighbor(event.key === "ArrowLeft" ? -1 : 1));
+    };
+
+    let touch;
+    heading.addEventListener("touchstart", (event) => {
+      if (event.touches.length !== 1 || event.target.closest("button")) return;
+      touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, time: performance.now() };
+    }, { passive: true });
+    heading.addEventListener("touchmove", (event) => {
+      if (!touch) return;
+      const { clientX, clientY } = event.touches[0];
+      const dx = clientX - touch.x;
+      const dy = clientY - touch.y;
+      if (!touch.dragging && Math.hypot(dx, dy) > 10) {
+        if (performance.now() - touch.time < 350 || Math.abs(dy) > Math.abs(dx)) {
+          touch = undefined;
+          return;
+        }
+        touch.dragging = true;
+        card.dataset.projectDragging = "";
+      }
+      if (touch.dragging) {
+        event.preventDefault();
+        touch.dx = dx;
+      }
+    }, { passive: false });
+    heading.addEventListener("touchend", () => {
+      const dx = touch?.dx;
+      touch = undefined;
+      delete card.dataset.projectDragging;
+      if (Math.abs(dx) >= 35) placeProject(id, neighbor(Math.sign(dx)));
+    });
+    heading.addEventListener("touchcancel", () => {
+      touch = undefined;
+      delete card.dataset.projectDragging;
+    });
+    heading.oncontextmenu = (event) => { if (touch) event.preventDefault(); };
+  }
+
   function appendProject([id, project], index) {
     const card = projectCard(id, project);
+    if (activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id, project.title);
     strip.append(card);
     nav.append(label(button("", () => {
       strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
