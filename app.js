@@ -670,7 +670,7 @@ function noteField(id, value, path, caption) {
   });
   return {
     body,
-    panel: node("div", { className: "note-panel" }, node("div", { className: "note-caption" }, node("span", {}, caption), time),
+    panel: node("div", { className: "note-panel" }, time,
       label(node("div", { className: "note-tools", role: "group" }, ...tools), caption + " formatting"), body)
   };
 }
