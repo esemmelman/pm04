@@ -687,15 +687,15 @@ function detail(item, path) {
   return page;
 }
 
-function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
+function enableGanttDrag(track, bar, { first, days, task, changeDue, projectId, countdown }) {
   const day = 86400000;
   const originalOffset = bar.style.getPropertyValue("--task-offset");
   let press;
   let drag;
   let ignoreClickUntil = 0;
 
-  function begin(x) {
-    drag = { x, scroller: track.closest(".gantt-scroll") };
+  function begin(x, y) {
+    drag = { x, y, scroller: track.closest(".gantt-scroll") };
     track.dataset.ganttDragging = "";
   }
 
@@ -708,9 +708,14 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
     const offset = Math.max(0, Math.min(days - 1, Math.floor((position - bounds.left) / width)));
     drag.offset = offset;
     bar.style.setProperty("--task-offset", offset);
+    countdown.show(projectId, offset, x, drag.y);
   }
 
   function edgeScroll() {
+    if (!drag || !track.isConnected) {
+      finish(false);
+      return;
+    }
     const { left, right } = drag.scroller.getBoundingClientRect();
     const labelWidth = track.previousElementSibling.getBoundingClientRect().width;
     const direction = drag.x >= right - 22 ? 1 : drag.x <= left + labelWidth + 22 ? -1 : 0;
@@ -722,8 +727,9 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
     drag.frame = requestAnimationFrame(edgeScroll);
   }
 
-  function move(x) {
+  function move(x, y) {
     drag.x = x;
+    drag.y = y;
     preview(x);
     if (!drag.frame) drag.frame = requestAnimationFrame(edgeScroll);
   }
@@ -734,6 +740,7 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
     drag = undefined;
     cancelAnimationFrame(frame);
     delete track.dataset.ganttDragging;
+    countdown.hide();
     ignoreClickUntil = performance.now() + 350;
     const due = drop && offset !== undefined ? new Date(first + offset * day).toISOString().slice(0, 10) : task.due;
     if (due !== task.due) {
@@ -757,8 +764,8 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
   bar.onpointermove = (event) => {
     if (press?.id !== event.pointerId) return;
     if (!drag && Math.abs(event.clientX - press.x) < 5) return;
-    if (!drag) begin(press.x);
-    move(event.clientX);
+    if (!drag) begin(press.x, event.clientY);
+    move(event.clientX, event.clientY);
   };
   bar.onpointerup = (event) => {
     if (press?.id !== event.pointerId) return;
@@ -772,8 +779,8 @@ function enableGanttDrag(track, bar, { first, days, task, changeDue }) {
   };
   if (touchLayout.matches) {
     enableTouchDrag(bar, {
-      arm: ({ x }) => begin(x),
-      move: ({ clientX }) => move(clientX),
+      arm: ({ x, y }) => begin(x, y),
+      move: ({ clientX, clientY }) => move(clientX, clientY),
       finish
     });
   }
@@ -788,7 +795,7 @@ function ganttDaysThatFit() {
   return Math.max(7, Math.floor(available / dayWidth));
 }
 
-function enableGanttTaskDrag(timeline, rows, { all, first, days }) {
+function enableGanttTaskDrag(timeline, rows, { all, first, days, countdown }) {
   const dates = timeline.querySelectorAll(".gantt-date");
   const dateMarker = node("div", { className: "gantt-drop-column", hidden: true, ariaHidden: "true" });
   timeline.append(dateMarker);
@@ -810,13 +817,18 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days }) {
     if (axis) {
       const bounds = axis.getBoundingClientRect();
       const dateIndex = Math.floor((x - bounds.left) / (bounds.width / days));
-      if (dateIndex < 0 || dateIndex >= days) return false;
+      if (dateIndex < 0 || dateIndex >= days) {
+        countdown.hide();
+        return false;
+      }
       dates[dateIndex].dataset.ganttDateDrop = "";
       dateMarker.style.setProperty("--drop-column", dateIndex);
       dateMarker.hidden = false;
       target = { dateIndex };
+      countdown.show(source.id, dateIndex, x, y);
       return true;
     }
+    countdown.hide();
     const row = element?.closest(".gantt-task")?.closest(".gantt-row");
     const task = rows.get(row);
     if (!source.due || !task || row === source.row || task.due !== source.due) return false;
@@ -877,6 +889,7 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days }) {
     scrollFrame = undefined;
     point = undefined;
     clearTarget();
+    countdown.hide();
     if (changed || needsRender) render();
   }
 
@@ -888,6 +901,7 @@ function enableGanttTaskDrag(timeline, rows, { all, first, days }) {
   timeline.ondragleave = (event) => {
     if (timeline.contains(event.relatedTarget)) return;
     clearTarget();
+    countdown.hide();
     cancelAnimationFrame(scrollFrame);
     scrollFrame = undefined;
   };
@@ -927,9 +941,27 @@ function gantt(projects, all) {
   for (const { id, dueDay } of dated) {
     latestByProject.set(id, Math.max(latestByProject.get(id) ?? -Infinity, dueDay));
   }
-  const todayTime = Date.parse(today());
   const first = dated.length ? dated.reduce((min, row) => Math.min(min, row.dueDay), Infinity) - 3 * day : Date.parse(today());
   const last = dated.length ? dated.reduce((max, row) => Math.max(max, row.dueDay), first) + 7 * day : first;
+  const preview = node("output", { className: "gantt-drag-days", hidden: true, ariaLabel: "Days until the project's latest due date" });
+  chart.append(preview);
+  const countdown = {
+    show(projectId, offset, x, y) {
+      const latest = latestByProject.get(projectId);
+      if (latest === undefined) {
+        preview.hidden = true;
+        return;
+      }
+      const count = String((latest - first) / day - offset);
+      if (preview.value !== count) preview.value = count;
+      preview.hidden = false;
+      preview.style.left = Math.max(4, Math.min(x + 12, document.documentElement.clientWidth - preview.offsetWidth - 4)) + "px";
+      preview.style.top = Math.max(4, y - preview.offsetHeight - 8) + "px";
+    },
+    hide() {
+      preview.hidden = true;
+    }
+  };
   ganttMinimumDays = ganttDaysThatFit();
   const days = Math.max(ganttMinimumDays, (last - first) / day + 1);
   const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
@@ -977,7 +1009,7 @@ function gantt(projects, all) {
       const bar = label(node("span", { className: task.complete ? "gantt-bar done" : "gantt-bar", title: summary, role: "img" }), summary);
       bar.style.setProperty("--task-offset", offset);
       cell.append(bar);
-      enableGanttDrag(cell, bar, { first, days, task, changeDue });
+      enableGanttDrag(cell, bar, { first, days, task, changeDue, projectId: id, countdown });
     } else {
       cell.append(node("span", { className: "gantt-empty" }, "No dates"));
     }
@@ -999,18 +1031,11 @@ function gantt(projects, all) {
     const taskLabel = node("div", { className: "gantt-task" },
       node("span", { className: "gantt-task-name", title: task.name + projectText }, name, projectText),
       node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
-    const latest = latestByProject.get(id);
-    if (latest !== undefined) {
-      const projectDays = (latest - todayTime) / day;
-      taskLabel.append(label(node("span", {
-        className: "gantt-project-days", role: "img", title: "Days until the project's latest due date"
-      }, String(projectDays)), "Project days left: " + projectDays));
-    }
     const row = node("div", { className: "gantt-row" }, taskLabel, cell);
     timeline.append(row);
     dragRows.set(row, { id, taskId, due: task.due });
   }
-  enableGanttTaskDrag(timeline, dragRows, { all, first, days });
+  enableGanttTaskDrag(timeline, dragRows, { all, first, days, countdown });
   chart.append(label(node("div", { className: "gantt-scroll", tabIndex: 0, role: "region" }, timeline), "Gantt timeline"));
   return chart;
 }
