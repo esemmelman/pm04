@@ -1023,7 +1023,10 @@ function gantt(projects, all, returnProjectId, prefix) {
   const tasks = ganttTasks(workspace, projects, all);
   const chart = node("article", { className: "gantt-view" },
     node("a", { href: "#" + prefix + (returnProjectId ? "projects/" + returnProjectId : "") }, prefix ? "← Archived" : "← Projects"),
-    node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")));
+    node("div", { className: "gantt-heading" },
+      node("h2", {}, all ? "Gantt All" : "Gantt · " + (projects[0][1].title || "Untitled project")),
+      node("a", { className: "dayflow-button", href: "https://esemmelman.github.io/DayFlow/",
+        target: "_blank", rel: "noopener noreferrer" }, "Dayflow")));
   const dated = tasks.filter((row) => Number.isFinite(row.dueDay));
   const latestByProject = new Map();
   for (const { id, dueDay } of dated) {
