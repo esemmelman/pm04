@@ -93,7 +93,9 @@ main:has(.projects) .sync-prompt:not([hidden]) {
 .detail { background: white; border: 1px solid var(--line); border-radius: 12px; }
 .project-head {
   display: grid;
-  grid-template-columns: 27px minmax(0, 1fr) 106px;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: 6px;
+  padding-inline: 3px;
   align-items: center;
   touch-action: manipulation;
   background: #245b43;
@@ -102,13 +104,11 @@ main:has(.projects) .sync-prompt:not([hidden]) {
   border-bottom: 0;
 }
 .project-head h2 { grid-area: 1 / 2; min-width: 0; }
-.project-title { display: block; height: 30px; line-height: 30px; font-size: .9rem; color: inherit; text-align: center; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-head:has(.gantt-button) .project-title { padding-inline: 28px; }
+.project-title { display: block; min-height: 30px; padding: 6px 0; line-height: 1.2; font-size: .9rem; color: inherit; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
 .gantt-button {
   grid-area: 1 / 1;
   z-index: 1;
   justify-self: start;
-  margin-inline: 3px;
   padding: 3px 5px;
   white-space: nowrap;
   border-color: #a2c6b4;
@@ -117,9 +117,9 @@ main:has(.projects) .sync-prompt:not([hidden]) {
 .gantt-button:last-child { grid-column: 3; justify-self: end; }
 .project-title.untitled { color: #e2eee6; }
 :is(a, button).project-title:hover { text-decoration: underline; }
-button.project-title { width: 100%; padding-block: 0; border: 0; border-radius: 0; background: transparent; font-weight: inherit; }
+button.project-title { width: 100%; border: 0; border-radius: 0; background: transparent; font-weight: inherit; white-space: normal; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
-.inline-project-title { width: 100%; padding-block: 0; border: 0; background: transparent; }
+.inline-project-title { width: 100%; height: 30px; padding-block: 0; border: 0; background: transparent; }
 .inline-project-title::placeholder { color: #e2eee6; }
 .project[data-project-reorderable] .inline-project-title { cursor: text; user-select: text; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
