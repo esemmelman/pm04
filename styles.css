@@ -155,6 +155,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .detail textarea, .detail label input, #credentials input { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
 .section-heading button { white-space: nowrap; }
 .detail { max-width: 760px; margin: auto; padding: clamp(16px, 4vw, 32px); }
+main:has(.task-detail) { padding-bottom: 0; }
+.task-detail { min-height: 100dvh; }
 .detail > a, dialog a { color: var(--accent); }
 .detail h2 { margin: 12px 0 18px; }
 .detail section { margin-top: 24px; }

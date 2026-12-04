@@ -670,8 +670,8 @@ function detail(item, path) {
       input.value = trimmed;
     }
   }), caption);
-  const description = editor("textarea", item.description || "", [...path, "description"], { rows: 2 });
-  const page = node("article", { className: "detail" },
+  const description = editor("textarea", item.description || "", [...path, "description"], { rows: project ? 2 : 5 });
+  const page = node("article", { className: project ? "detail" : "detail task-detail" },
     node("a", { href: "#" }, "← Projects"),
     node("h2", {}, name),
     node("label", {}, "Description", description),
