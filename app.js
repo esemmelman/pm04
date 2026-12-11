@@ -9,7 +9,7 @@ const projectOrder = ["sample", "empty"];
 const touchLayout = matchMedia("(hover: none)");
 const android = navigator.userAgentData?.platform === "Android" || /Android/i.test(navigator.userAgent);
 const $ = (id) => document.getElementById(id);
-const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
+const { database, saved, legacyCache } = await loadWorkspaceCache();
 let workspace = saved?.workspace || {
   title: "",
   projects: {
@@ -25,6 +25,7 @@ let workspace = saved?.workspace || {
   }
 };
 let pending = saved?.pending || [];
+let storageProblem = false;
 let userId = null;
 let syncProblem = false;
 let sessionReady = false;
@@ -131,8 +132,55 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
   }
 }
 
-function persist() {
-  localStorage.setItem(cacheKey, JSON.stringify({ workspace, pending }));
+async function loadWorkspaceCache() {
+  let database;
+  try {
+    database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("pm04", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("cache");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const saved = await new Promise((resolve, reject) => {
+      const request = database.transaction("cache").objectStore("cache").get(cacheKey);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    if (saved) return { database, saved };
+  } catch {
+    database?.close();
+    database = undefined;
+  }
+  try {
+    const legacyCache = localStorage.getItem(cacheKey);
+    return { database, saved: JSON.parse(legacyCache), legacyCache };
+  } catch {
+    return { database };
+  }
+}
+
+async function persist() {
+  try {
+    if (database) {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction("cache", "readwrite");
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error);
+        transaction.objectStore("cache").put({ workspace, pending }, cacheKey);
+      });
+    } else {
+      localStorage.setItem(cacheKey, JSON.stringify({ workspace, pending }));
+    }
+    if (storageProblem) {
+      storageProblem = false;
+      showSyncControls();
+    }
+    return true;
+  } catch {
+    storageProblem = true;
+    showSyncControls();
+    return false;
+  }
 }
 
 function edit(path, value) {
@@ -1268,8 +1316,9 @@ function showSyncControls() {
   $("export-pending").hidden = !pending.length;
   const syncLink = $("sync-prompt");
   const localChanges = !userId && pending.length > 0;
-  syncLink.hidden = !sessionReady || (Boolean(userId) && !syncProblem);
-  syncLink.textContent = userId ? "Check project sync" :
+  $("storage-status").hidden = !storageProblem;
+  syncLink.hidden = !storageProblem && (!sessionReady || (Boolean(userId) && !syncProblem));
+  syncLink.textContent = storageProblem ? "Check offline storage" : userId ? "Check project sync" :
     localChanges ? "Sign in to sync your edits" : "Sign in to load your projects";
 }
 
@@ -1363,7 +1412,7 @@ async function sync() {
         workspace = remote;
         refreshWorkspaceView();
       }
-      persist();
+      await persist();
       syncProblem = false;
       $("status").textContent = "Connected";
       if (pending.length) queueSync();
@@ -1466,6 +1515,13 @@ setInterval(() => {
   }
 }, 30000);
 $("status").textContent = "Connect this device";
+if (database && legacyCache && await persist()) {
+  try {
+    if (localStorage.getItem(cacheKey) === legacyCache) localStorage.removeItem(cacheKey);
+  } catch {
+    // The IndexedDB copy has already been saved.
+  }
+}
 navigate();
 cloud.auth.getSession().then(({ data, error }) => {
   sessionReady = true;

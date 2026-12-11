@@ -7,7 +7,7 @@
   <title>Project Manager</title>
   <link rel="stylesheet" href="./styles.css?v=43">
   <script defer src="./vendor/supabase.js"></script>
-  <script type="module" src="./app.js?v=39"></script>
+  <script type="module" src="./app.js?v=40"></script>
 </head>
 <body>
   <main>
@@ -18,6 +18,7 @@
     <form id="connect">
       <h2>Project sync</h2>
       <p id="status" role="status"></p>
+      <p id="storage-status" role="status" hidden>This browser could not save an offline copy. Keep this page open until edits sync, or export unsynced changes before closing it.</p>
       <div id="credentials">
         <p>Use the same account as PM03 on each device.</p>
         <label for="email">Email</label>
