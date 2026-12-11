@@ -34,6 +34,8 @@ function gmailReference(address) {
   const route = atob(encoded);
   const message = /(?:^|\|)msg-f:(\d{1,20})(?:\||$)/.exec(route);
   if (message) return { message: BigInt(message[1]).toString(16) };
+  const messageAlias = /(?:^|\|)(msg-a:r-?\d{1,20})(?:\||$)/.exec(route);
+  if (messageAlias) return { message: messageAlias[1], alias: true };
   const thread = /^(?:thread-)?f:(\d{1,20})(?:\||$)/.exec(route);
   return thread ? { thread: BigInt(thread[1]).toString(16) } : {};
 }
@@ -69,11 +71,11 @@ function gmailToken() {
   return authorization;
 }
 
-async function gmailRequest(path, token) {
+async function gmailRequest(path, token, alias = false) {
   const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/" + path, {
     headers: { Authorization: "Bearer " + token }
   });
-  if (response.status === 404) return null;
+  if (response.status === 404 || (alias && response.status === 400)) return null;
   if (response.status === 401) {
     if (accessToken === token) accessToken = undefined;
     throw new Error("Gmail access expired. Try saving the PDF again.");
@@ -229,13 +231,14 @@ export async function searchGmailMessages(query) {
 }
 
 export async function captureGmailPdf(address, chosenMessage) {
-  const { message, thread } = chosenMessage ? { message: chosenMessage } : gmailReference(address);
+  const { message, thread, alias } = chosenMessage ? { message: chosenMessage } : gmailReference(address);
   if (!message && !thread) throw new Error("Search Gmail to choose the email for this link.");
   if (!window.jspdf) throw new Error("PDF tools are unavailable. Reload the page and try again.");
   const token = await gmailToken();
-  const email = message && await gmailRequest(`messages/${encodeURIComponent(message)}?format=full`, token);
+  const email = message && await gmailRequest(`messages/${encodeURIComponent(message)}?format=full`, token, alias);
   const emails = email ? [email] : thread ? (await gmailRequest(`threads/${thread}?format=full`, token))?.messages : [];
   if (!emails?.length) {
+    if (alias) return null;
     if (accessToken === token) resetGmailConnection();
     throw new Error("Gmail could not find this email. Try again with the Gmail account that can open it.");
   }

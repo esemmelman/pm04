@@ -1,4 +1,4 @@
-import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=3";
+import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=4";
 
 // Supabase browser SDK 2.119.0, vendored with its MIT license.
 const cloud = window.supabase.createClient(
@@ -762,7 +762,7 @@ function entries(item, path, field, singular) {
       pdfStatus.textContent = status || "";
       pdfStatus.hidden = !status;
       const gmail = isGmailUrl(href);
-      const searching = gmail && !canCaptureGmailUrl(href);
+      const searching = gmail && (!canCaptureGmailUrl(href) || (capture?.address === href && capture.search));
       if (searchAddress && (!searching || searchAddress !== href)) results.replaceChildren();
       searchAddress = searching ? href : undefined;
       retryPdf.hidden = searching || Boolean(status && capture.pending);
@@ -777,13 +777,19 @@ function entries(item, path, field, singular) {
           (existing?.address === address && existing.pending)) return;
       const owner = userId;
       const capture = { address, pending: true, message: "Saving email PDF…" };
+      capture.search = Boolean(existing?.address === address && existing.search);
       gmailCaptures.set(id, capture);
       updateLink();
       try {
         const data = await captureGmailPdf(address, messageId);
         const current = currentEntry();
         if (gmailCaptures.get(id) === capture && owner === userId && current && httpUrl(current.address) === address) {
-          edit([...entryPath, "gmailPdf"], { address, data });
+          if (data) edit([...entryPath, "gmailPdf"], { address, data });
+          else {
+            capture.search = true;
+            capture.message = "Gmail couldn’t open this message by its link.";
+            capture.pending = false;
+          }
         }
       } catch (error) {
         capture.message = error.message || "Could not save the email PDF.";
