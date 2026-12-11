@@ -1209,6 +1209,65 @@ function projectBoard(projects, prefix) {
   const cards = new Map();
   let activeIds = projects.filter(([, project]) => !isBlankProject(project)).map(([id]) => id);
   let sourceId;
+  let dropCard;
+  let dragPoint;
+  let scrollFrame;
+
+  function markProjectDrop(element) {
+    if (dropCard) delete dropCard.dataset.projectDrop;
+    const card = element?.closest("[data-project-reorderable]");
+    const id = card?.dataset.projectId;
+    dropCard = id && id !== sourceId ? card : undefined;
+    if (dropCard) dropCard.dataset.projectDrop = activeIds.indexOf(sourceId) < activeIds.indexOf(id) ? "after" : "before";
+    return dropCard;
+  }
+
+  function scrollProjectEdge() {
+    scrollFrame = undefined;
+    if (!strip.isConnected || !sourceId || !dragPoint || dragPoint.x < strip.getBoundingClientRect().right - 28) return;
+    const previous = strip.scrollLeft;
+    strip.scrollLeft += 8;
+    if (strip.scrollLeft === previous) return;
+    markProjectDrop(document.elementFromPoint(dragPoint.x, dragPoint.y));
+    scrollFrame = requestAnimationFrame(scrollProjectEdge);
+  }
+
+  function clearProjectHover() {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = dragPoint = undefined;
+    markProjectDrop(null);
+  }
+
+  function finishProjectDrag() {
+    delete cards.get(sourceId).dataset.projectDragging;
+    delete strip.dataset.projectDragActive;
+    sourceId = undefined;
+    clearProjectHover();
+  }
+
+  strip.ondragover = (event) => {
+    if (!sourceId) return;
+    dragPoint = { x: event.clientX, y: event.clientY };
+    if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(scrollProjectEdge);
+    if (!markProjectDrop(event.target)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  };
+  strip.ondragleave = (event) => {
+    if (!sourceId || strip.contains(event.relatedTarget)) return;
+    const { left, right, top, bottom } = strip.getBoundingClientRect();
+    if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) return;
+    clearProjectHover();
+  };
+  strip.ondrop = (event) => {
+    if (!sourceId) return;
+    const anchor = markProjectDrop(event.target)?.dataset.projectId;
+    if (!anchor) return;
+    event.preventDefault();
+    const id = sourceId;
+    finishProjectDrag();
+    placeProject(id, anchor);
+  };
 
   function placeProject(id, anchor) {
     if (!anchor || id === anchor) return;
@@ -1223,26 +1282,15 @@ function projectBoard(projects, prefix) {
     card.ondragstart = (event) => {
       if (event.target !== card) return;
       sourceId = id;
+      strip.dataset.projectDragActive = "";
+      card.dataset.projectDragging = "";
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", card.querySelector(".project-title").textContent);
     };
-    card.ondragend = () => {
-      sourceId = undefined;
-      strip.querySelectorAll("[data-project-drop]").forEach((target) => delete target.dataset.projectDrop);
-    };
-    card.ondragover = (event) => {
-      if (!sourceId || sourceId === id) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      card.dataset.projectDrop = activeIds.indexOf(sourceId) < activeIds.indexOf(id) ? "after" : "before";
-    };
-    card.ondragleave = (event) => {
-      if (!card.contains(event.relatedTarget)) delete card.dataset.projectDrop;
-    };
-    card.ondrop = (event) => {
-      if (!sourceId || sourceId === id) return;
-      event.preventDefault();
-      placeProject(sourceId, id);
+    card.ondragend = (event) => {
+      if (event.target !== card || sourceId !== id) return;
+      finishProjectDrag();
+      if (needsRender) render();
     };
     const heading = card.querySelector(".project-head");
     const title = heading.querySelector(".project-title");

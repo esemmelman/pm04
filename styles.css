@@ -35,6 +35,7 @@ button:disabled { opacity: .55; cursor: wait; }
   scroll-snap-type: x mandatory;
   scrollbar-color: #929d97 #f1f3f2;
 }
+.projects[data-project-drag-active] { scroll-snap-type: none; }
 .projects[data-return-project]::after {
   content: "";
   position: absolute;
