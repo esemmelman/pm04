@@ -7,6 +7,7 @@ const cloud = window.supabase.createClient(
 const cacheKey = "pm04.workspace";
 const projectOrder = ["sample", "empty"];
 const touchLayout = matchMedia("(hover: none)");
+const android = navigator.userAgentData?.platform === "Android" || /Android/i.test(navigator.userAgent);
 const $ = (id) => document.getElementById(id);
 const saved = JSON.parse(localStorage.getItem(cacheKey) || "null");
 let workspace = saved?.workspace || {
@@ -1141,17 +1142,19 @@ function gantt(projects, all, returnProjectId, prefix) {
   };
 }
 
-function projectList(projects, prefix, selectedId) {
+function projectList(projects, prefix, selectedId, showList) {
   const nameOf = (project) => project.title.trim() || "Untitled project";
   const sorted = projects.filter(([, project]) => !isBlankProject(project))
     .sort(([, a], [, b]) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base" }));
   const selected = sorted.find(([id]) => id === selectedId);
-  const list = label(node("select", {
-    id: "project-list", size: 8, disabled: !sorted.length,
-    onchange() { location.hash = prefix + "projects/" + list.value; }
-  }, ...sorted.map(([id, project]) => node("option", { value: id }, nameOf(project)))),
-  prefix ? "Archived projects" : "Projects");
-  list.value = selected?.[0] || "";
+  const board = node("div", { className: android ? "project-board android-project-board" : "project-board" });
+  const listName = prefix ? "Archived projects" : "Projects";
+  if (android && selected && !showList) {
+    board.append(node("a", {
+      className: "project-list-action android-project-back", href: "#" + prefix + "projects/" + selectedId + "/list"
+    }, "← " + listName), projectCard(selectedId, selected[1], prefix));
+    return board;
+  }
 
   const editProject = label(button("Edit", () => {
     location.hash = prefix + "project/" + selectedId;
@@ -1189,10 +1192,26 @@ function projectList(projects, prefix, selectedId) {
     actions.prepend(addProject);
     panel.append(create);
   }
-  panel.append(sorted.length ? list : node("p", { className: "project-list-empty" },
-    prefix ? "No archived projects or tasks." : "No projects yet."));
-  const board = node("div", { className: "project-board" }, panel);
-  if (selected) board.append(projectCard(selectedId, selected[1], prefix));
+  if (!sorted.length) {
+    panel.append(node("p", { className: "project-list-empty" },
+      prefix ? "No archived projects or tasks." : "No projects yet."));
+  } else if (android) {
+    const list = label(node("ul", { className: "android-project-list" }, ...sorted.map(([id, project]) => {
+      const link = node("a", { href: "#" + prefix + "projects/" + id }, nameOf(project));
+      if (id === selectedId) link.setAttribute("aria-current", "true");
+      return node("li", {}, link);
+    })), listName);
+    panel.append(list);
+  } else {
+    const list = label(node("select", {
+      id: "project-list", size: 8,
+      onchange() { location.hash = prefix + "projects/" + list.value; }
+    }, ...sorted.map(([id, project]) => node("option", { value: id }, nameOf(project)))), listName);
+    list.value = selected?.[0] || "";
+    panel.append(list);
+  }
+  board.append(panel);
+  if (!android && selected) board.append(projectCard(selectedId, selected[1], prefix));
   return board;
 }
 
@@ -1226,7 +1245,7 @@ function render() {
   } else if (route === "gantt" && projectId === "project" && chartProject) {
     ({ chart: view, fit: fitGantt } = gantt([chartProject], false, chartProject[0], prefix));
   } else {
-    view = projectList(projects, prefix, route === "projects" ? projectId : undefined);
+    view = projectList(projects, prefix, route === "projects" ? projectId : undefined, taskId === "list");
   }
   $("view").replaceChildren(view);
   fitGantt?.();

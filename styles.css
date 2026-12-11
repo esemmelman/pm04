@@ -39,6 +39,30 @@ main:has(.project-board) { width: 100%; }
   font-weight: 700;
 }
 .project-list option { font-weight: inherit; }
+.android-project-board { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.android-project-board .project { margin-inline: auto; }
+.android-project-back { align-self: flex-start; }
+.android-project-list {
+  height: clamp(18rem, 65dvh, 38rem);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #838a96;
+  list-style: none;
+}
+.android-project-list a {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 10px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.android-project-list li + li { border-top: 1px solid var(--line); }
+.android-project-list a[aria-current] { background: #e9f1ea; }
+.android-project-list a:focus-visible { outline-offset: -2px; }
 .project-list-empty { margin: 0; }
 .project-list-toolbar { align-items: baseline; white-space: nowrap; }
 .project-list-actions { contain: inline-size; flex-wrap: wrap; gap: 4px 10px; }
