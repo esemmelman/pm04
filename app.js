@@ -1152,26 +1152,25 @@ function projectList(projects, prefix, selectedId) {
   }, ...sorted.map(([id, project]) => node("option", { value: id }, nameOf(project))));
   list.value = selected?.[0] || "";
 
-  const editProject = button("Edit project", () => {
+  const editProject = label(button("Edit", () => {
     location.hash = prefix + "project/" + selectedId;
-  });
-  const remove = button("Delete project", () => {
+  }, "project-list-action"), "Edit project");
+  const remove = label(button("Delete", () => {
     if (deleteProject(selectedId)) location.hash = prefix;
-  }, "secondary danger");
+  }, "project-list-action danger"), "Delete project");
   editProject.disabled = remove.disabled = !selected;
   const panel = node("div", { className: "project-list" },
     node("div", { className: "project-list-header" },
       node("label", { htmlFor: list.id }, prefix ? "Archived projects" : "Projects"),
-      node("a", { href: prefix ? "#" : "#archive" }, prefix ? "Active projects" : "Archive")),
-    sorted.length ? list : node("p", { className: "project-list-empty" },
-      prefix ? "No archived projects or tasks." : "No projects yet."),
-    node("div", { className: "actions project-list-actions" }, editProject, remove));
+      node("a", { href: prefix ? "#" : "#archive" }, prefix ? "Active projects" : "Archive")));
+  const actions = node("div", { className: "actions project-list-actions" }, editProject, remove);
+  panel.append(actions);
   if (!prefix) {
     const name = label(node("input", {
       placeholder: "Project name", maxLength: 100, required: true
     }), "New project name");
     const create = node("form", {
-      className: "actions project-list-actions",
+      id: "create-project", className: "actions project-list-actions", hidden: true,
       onsubmit(event) {
         event.preventDefault();
         const title = name.value.trim();
@@ -1180,9 +1179,19 @@ function projectList(projects, prefix, selectedId) {
         edit(["projects", id], { ...blankProject(), title });
         location.hash = "projects/" + id;
       }
-    }, name, node("button", { type: "submit" }, "Add project"));
+    }, name, node("button", { type: "submit" }, "Create"));
+    const addProject = button("Add project", () => {
+      create.hidden = !create.hidden;
+      addProject.setAttribute("aria-expanded", String(!create.hidden));
+      if (!create.hidden) name.focus();
+    }, "project-list-action");
+    addProject.setAttribute("aria-controls", create.id);
+    addProject.setAttribute("aria-expanded", "false");
+    actions.append(addProject);
     panel.append(create);
   }
+  panel.append(sorted.length ? list : node("p", { className: "project-list-empty" },
+    prefix ? "No archived projects or tasks." : "No projects yet."));
   const board = node("div", { className: "project-board" }, panel);
   if (selected) board.append(projectCard(selectedId, selected[1], prefix));
   return board;

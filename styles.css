@@ -25,8 +25,8 @@ button:disabled { opacity: .55; cursor: wait; }
 .secondary { background: #fff; color: #25463a; border-color: var(--line); }
 .secondary:hover { background: #e9f1ea; }
 main:has(.project-board) { width: 100%; }
-.project-board { display: grid; grid-template-columns: max-content max-content; align-items: start; gap: 16px; padding: 12px 0 4px; overflow-x: auto; }
-.project-list { display: grid; gap: 8px; min-width: 10rem; }
+.project-board { display: grid; grid-template-columns: minmax(max-content, 1fr) max-content minmax(0, 1fr); align-items: start; gap: 16px; padding: 12px 0 4px; overflow-x: auto; }
+.project-list { display: grid; gap: 8px; min-width: 10rem; justify-self: start; }
 .project-list-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .project-list-header label { font-weight: 600; }
 .project-list-header a { color: var(--accent); }
@@ -38,15 +38,19 @@ main:has(.project-board) { width: 100%; }
   background: white;
   border: 1px solid #838a96;
   border-radius: 0;
+  font-size: .9rem;
   font-weight: 700;
 }
 .project-list option { font-weight: inherit; }
 .project-list-empty { margin: 0; }
 .project-list-header, .project-list-actions { contain: inline-size; }
-.project-list-actions { flex-wrap: wrap; gap: 6px; }
+.project-list-actions { flex-wrap: wrap; gap: 4px 10px; }
+.project-list-actions[hidden] { display: none; }
+.project-list-action { padding: 0; border: 0; background: transparent; color: var(--accent); font-size: .875rem; text-decoration: underline; }
+.project-list-action:hover { background: transparent; }
+.project-list-action:disabled { cursor: default; }
 .project-list-actions input { flex: 1 1 140px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
 .project { width: max-content; }
-.project .project-head { contain: inline-size; }
 .sync-prompt { display: none; }
 main:has(.project-board) .sync-prompt:not([hidden]) {
   display: block;
@@ -72,7 +76,7 @@ main:has(.project-board) .sync-prompt:not([hidden]) {
   border-bottom: 0;
 }
 .project-head h2 { grid-area: 1 / 2; min-width: 0; }
-.project-title { display: block; min-height: 30px; padding: 6px 0; line-height: 1.2; font-size: .9rem; color: inherit; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
+.project-title { display: block; min-height: 30px; padding: 6px 0; line-height: 1.2; font-size: .9rem; color: inherit; text-align: center; text-decoration: none; white-space: nowrap; }
 .gantt-button {
   grid-area: 1 / 1;
   z-index: 1;
@@ -85,7 +89,7 @@ main:has(.project-board) .sync-prompt:not([hidden]) {
 .gantt-button:last-child { grid-column: 3; justify-self: end; }
 a.project-title:hover { text-decoration: underline; }
 .project-title:focus-visible { outline-color: white; outline-offset: -2px; }
-table { width: max-content; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; }
 th, td { padding: 1px 4px; border: 1px solid #dce1de; border-inline-color: #929d97; text-align: center; }
 .project :is(th, td):nth-child(2) { text-align: left; }
 .project .task-link { white-space: nowrap; }
