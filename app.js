@@ -1,4 +1,4 @@
-import { captureGmailPdf, isGmailUrl, resetGmailConnection } from "./gmail.js?v=1";
+import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=2";
 
 // Supabase browser SDK 2.119.0, vendored with its MIT license.
 const cloud = window.supabase.createClient(
@@ -705,7 +705,34 @@ function entries(item, path, field, singular) {
     label(pdfLink, "Download email PDF");
     const pdfStatus = node("small", { role: "status", hidden: true });
     const retryPdf = button("Save PDF", () => savePdf());
-    const pdfControls = node("div", { className: "gmail-pdf-status", hidden: true }, pdfStatus, retryPdf);
+    const query = label(node("input", { type: "search", required: true, placeholder: "Subject or sender" }), "Search Gmail");
+    const search = node("button", { type: "submit" }, "Find email");
+    const results = node("div", { className: "gmail-search-results" });
+    const searchForm = node("form", { className: "gmail-search", hidden: true },
+      node("small", {}, "Choose the email to save as a PDF."),
+      node("div", { className: "entry-links" }, query, search), results);
+    const pdfControls = node("div", { className: "gmail-pdf-status", hidden: true }, pdfStatus, retryPdf, searchForm);
+    let searchAddress;
+    searchForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const term = query.value.trim();
+      if (!term) return;
+      const address = searchAddress;
+      search.disabled = true;
+      results.textContent = "Searching Gmail…";
+      try {
+        const { messages, hasMore } = await searchGmailMessages(term);
+        if (searchAddress !== address || searchForm.hidden) return;
+        results.replaceChildren(...messages.map(({ id, subject, from, date }) => button(
+          [subject, from, date].filter(Boolean).join(" • "), () => savePdf(id))));
+        if (!messages.length || hasMore) results.append(node("small", {}, messages.length
+          ? "Showing the first 10 results. Refine your search if needed." : "No matching emails."));
+      } catch (error) {
+        if (searchAddress === address) results.textContent = error.message || "Could not search Gmail.";
+      } finally {
+        search.disabled = false;
+      }
+    };
     const updateLink = () => {
       const href = httpUrl(control.value);
       link.textContent = friendlyName.value.trim() || control.value.trim() || "Untitled URL";
@@ -721,21 +748,26 @@ function entries(item, path, field, singular) {
       const status = capture?.address === href ? capture.message : "";
       pdfStatus.textContent = status || "";
       pdfStatus.hidden = !status;
-      retryPdf.hidden = Boolean(status && capture.pending);
-      pdfControls.hidden = !fields.hidden || saved || !isGmailUrl(href);
+      const gmail = isGmailUrl(href);
+      const searching = gmail && !canCaptureGmailUrl(href);
+      if (searchAddress && (!searching || searchAddress !== href)) results.replaceChildren();
+      searchAddress = searching ? href : undefined;
+      retryPdf.hidden = searching || Boolean(status && capture.pending);
+      searchForm.hidden = !searching || Boolean(status && capture.pending);
+      pdfControls.hidden = !fields.hidden || saved || !gmail;
     };
-    async function savePdf() {
+    async function savePdf(messageId) {
       const address = httpUrl(control.value);
       const currentEntry = () => entryPath.reduce((parent, key) => parent?.[key], workspace);
       const existing = gmailCaptures.get(id);
-      if (!isGmailUrl(address) || currentEntry()?.gmailPdf?.address === address ||
+      if (!isGmailUrl(address) || (!messageId && !canCaptureGmailUrl(address)) || currentEntry()?.gmailPdf?.address === address ||
           (existing?.address === address && existing.pending)) return;
       const owner = userId;
       const capture = { address, pending: true, message: "Saving email PDF…" };
       gmailCaptures.set(id, capture);
       updateLink();
       try {
-        const data = await captureGmailPdf(address);
+        const data = await captureGmailPdf(address, messageId);
         const current = currentEntry();
         if (gmailCaptures.get(id) === capture && owner === userId && current && httpUrl(current.address) === address) {
           edit([...entryPath, "gmailPdf"], { address, data });

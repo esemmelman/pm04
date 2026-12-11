@@ -176,6 +176,10 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .gmail-pdf-status { margin-top: 4px; }
 .gmail-pdf-status[hidden] { display: none; }
 .gmail-pdf-status button { padding: 2px 7px; font: inherit; }
+.gmail-search, .gmail-search-results { display: grid; gap: 4px; }
+.gmail-search[hidden] { display: none; }
+.gmail-search input { min-width: 0; width: min(18ch, 100%); }
+.gmail-search-results button { text-align: left; overflow-wrap: anywhere; }
 .note-timestamp { color: #52675f; font-size: .8rem; font-weight: 400; white-space: pre; font-variant-numeric: tabular-nums; }
 .note-timestamp:not([hidden]) { display: block; margin-bottom: 6px; }
 .note-tools {

@@ -14,8 +14,11 @@ export function resetGmailConnection() {
 
 function gmailReference(address) {
   const url = new URL(address);
-  const token = url.hash.slice(1).split("?")[0].split("/").at(-1);
+  const routePath = url.hash.slice(1).split("?")[0];
+  const token = routePath.split("/").filter(Boolean).at(-1) || url.searchParams.get("th");
   if (/^[a-f0-9]{12,16}$/i.test(token)) return { message: token, thread: token };
+  const direct = /^(msg|thread)-f:(\d{1,20})$/.exec(token || "");
+  if (direct) return { [direct[1] === "msg" ? "message" : "thread"]: BigInt(direct[2]).toString(16) };
   if (!token || token.length > 160 || !Array.from(token).every((char) => gmailAlphabet.includes(char))) return {};
 
   // Gmail encodes the web route in a consonant-only alphabet. A route can
@@ -29,8 +32,8 @@ function gmailReference(address) {
   }
   if (encoded.length % 4 === 1) return {};
   const route = atob(encoded);
-  const message = /(?:^|\|)(?:msg-)?f:(\d{1,20})$/.exec(route);
-  if (message && route.includes("msg-f:")) return { message: BigInt(message[1]).toString(16) };
+  const message = /(?:^|\|)msg-f:(\d{1,20})(?:\||$)/.exec(route);
+  if (message) return { message: BigInt(message[1]).toString(16) };
   const thread = /^(?:thread-)?f:(\d{1,20})(?:\||$)/.exec(route);
   return thread ? { thread: BigInt(thread[1]).toString(16) } : {};
 }
@@ -187,15 +190,35 @@ function emailPdf(emails) {
 export function isGmailUrl(address) {
   if (!address) return false;
   const url = new URL(address);
-  return url.origin === "https://mail.google.com" && url.pathname.startsWith("/mail/") && Boolean(url.hash);
+  return url.origin === "https://mail.google.com" && url.pathname.startsWith("/mail/") &&
+    Boolean(url.hash || url.searchParams.has("th"));
 }
 
-export async function captureGmailPdf(address) {
+export function canCaptureGmailUrl(address) {
   const { message, thread } = gmailReference(address);
-  if (!message && !thread) throw new Error("This Gmail link has no readable message ID. Open an individual email and copy its link.");
+  return Boolean(message || thread);
+}
+
+export async function searchGmailMessages(query) {
+  const token = await gmailToken();
+  const params = new URLSearchParams({ q: query, maxResults: "10" });
+  const result = await gmailRequest("messages?" + params, token);
+  const metadata = "?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date";
+  const emails = await Promise.all((result?.messages || []).map(({ id }) =>
+    gmailRequest(`messages/${encodeURIComponent(id)}${metadata}`, token)));
+  const messages = emails.filter(Boolean).map(({ id, payload }) => {
+    const headers = new Map((payload.headers || []).map(({ name, value }) => [name.toLowerCase(), value]));
+    return { id, subject: headers.get("subject") || "(No subject)", from: headers.get("from"), date: headers.get("date") };
+  });
+  return { messages, hasMore: Boolean(result?.nextPageToken) };
+}
+
+export async function captureGmailPdf(address, chosenMessage) {
+  const { message, thread } = chosenMessage ? { message: chosenMessage } : gmailReference(address);
+  if (!message && !thread) throw new Error("Search Gmail to choose the email for this link.");
   if (!window.jspdf) throw new Error("PDF tools are unavailable. Reload the page and try again.");
   const token = await gmailToken();
-  const email = message && await gmailRequest(`messages/${message}?format=full`, token);
+  const email = message && await gmailRequest(`messages/${encodeURIComponent(message)}?format=full`, token);
   const emails = email ? [email] : thread ? (await gmailRequest(`threads/${thread}?format=full`, token))?.messages : [];
   if (!emails?.length) {
     if (accessToken === token) resetGmailConnection();
