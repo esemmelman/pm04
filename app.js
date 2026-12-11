@@ -678,7 +678,18 @@ function entries(item, path, field, singular) {
     else document.getElementById(id)?.focus();
   });
   const section = node("section");
-  Object.entries(item[field] || {}).forEach(([id, value], index) => {
+  const records = Object.entries(item[field] || {});
+  if (isUrl) {
+    const gmailAddress = (value) => isGmailUrl(httpUrl(typeof value === "string" ? value : value.address));
+    const sentTime = (value) => Date.parse(value.gmailPdf?.sentAt || "") || Number.MIN_SAFE_INTEGER;
+    const emails = records.filter(([, value]) => gmailAddress(value))
+      .sort(([, a], [, b]) => sentTime(b) - sentTime(a));
+    let emailIndex = 0;
+    for (const [index, [, value]] of records.entries()) {
+      if (gmailAddress(value)) records[index] = emails[emailIndex++];
+    }
+  }
+  records.forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
     const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
     const note = !isUrl && noteField(id, value, entryPath, "Note " + (index + 1));
@@ -731,6 +742,7 @@ function entries(item, path, field, singular) {
       searchHint,
       node("div", { className: "entry-links" }, query, search), results);
     const pdfControls = node("div", { className: "gmail-pdf-status", hidden: true }, pdfStatus, retryPdf, searchForm);
+    const currentEntry = () => entryPath.reduce((parent, key) => parent?.[key], workspace);
     let searchAddress;
     searchForm.onsubmit = async (event) => {
       event.preventDefault();
@@ -757,7 +769,7 @@ function entries(item, path, field, singular) {
       link.textContent = friendlyName.value.trim() || control.value.trim() || "Untitled URL";
       if (href) link.href = href;
       else link.removeAttribute("href");
-      const current = entryPath.reduce((parent, key) => parent?.[key], workspace);
+      const current = currentEntry();
       const pdf = current?.gmailPdf;
       const saved = pdf?.address === href && typeof pdf.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(pdf.data);
       pdfLink.hidden = !fields.hidden || !saved;
@@ -787,7 +799,6 @@ function entries(item, path, field, singular) {
     };
     async function savePdf(messageId) {
       const address = httpUrl(control.value);
-      const currentEntry = () => entryPath.reduce((parent, key) => parent?.[key], workspace);
       const existing = gmailCaptures.get(id);
       const pdf = currentEntry()?.gmailPdf;
       const dateOnly = pdf?.address === address;
@@ -798,13 +809,17 @@ function entries(item, path, field, singular) {
       capture.search = Boolean(existing?.address === address && existing.search);
       gmailCaptures.set(id, capture);
       updateLink();
+      let saved = false;
       try {
         const result = await captureGmailPdf(address, messageId, { dateOnly });
         const current = currentEntry();
         if (gmailCaptures.get(id) === capture && owner === userId && current && httpUrl(current.address) === address) {
           if (result) {
             const data = dateOnly ? current.gmailPdf?.data : result.data;
-            if (data) edit([...entryPath, "gmailPdf"], { address, data, sentAt: result.sentAt });
+            if (data) {
+              edit([...entryPath, "gmailPdf"], { address, data, sentAt: result.sentAt });
+              saved = true;
+            }
           }
           else {
             capture.search = true;
@@ -818,7 +833,7 @@ function entries(item, path, field, singular) {
       } finally {
         if (gmailCaptures.get(id) === capture && capture.pending) gmailCaptures.delete(id);
         if (link.isConnected) updateLink();
-        else refreshWorkspaceView();
+        if (saved || !link.isConnected) refreshWorkspaceView();
       }
     }
     const editButton = button("Edit", () => {
@@ -827,8 +842,13 @@ function entries(item, path, field, singular) {
       editButton.textContent = fields.hidden ? "Edit" : "Done";
       updateLink();
       if (fields.hidden) {
+        const current = currentEntry();
+        if (current && (typeof current === "string" ? current : current.address) !== control.value) {
+          edit([...entryPath, "address"], control.value);
+        }
         editButton.focus();
         savePdf();
+        if (needsRender) refreshWorkspaceView();
       }
       else friendlyName.focus();
     });
@@ -1448,7 +1468,9 @@ function showSyncControls() {
 }
 
 function editingView(element) {
-  return $("view").contains(element) && (element.matches("input, textarea") || element.closest(".note-panel"));
+  const view = $("view");
+  return Boolean(view.querySelector(".url-entry .entry-fields:not([hidden])") ||
+    (view.contains(element) && (element.matches("input, textarea") || element.closest(".note-panel"))));
 }
 
 function refreshWorkspaceView() {
