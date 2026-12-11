@@ -230,17 +230,22 @@ export async function searchGmailMessages(query) {
   return { messages, hasMore: Boolean(result?.nextPageToken) };
 }
 
-export async function captureGmailPdf(address, chosenMessage) {
+export async function captureGmailPdf(address, chosenMessage, { dateOnly } = {}) {
   const { message, thread, alias } = chosenMessage ? { message: chosenMessage } : gmailReference(address);
   if (!message && !thread) throw new Error("Search Gmail to choose the email for this link.");
-  if (!window.jspdf) throw new Error("PDF tools are unavailable. Reload the page and try again.");
+  if (!dateOnly && !window.jspdf) throw new Error("PDF tools are unavailable. Reload the page and try again.");
   const token = await gmailToken();
-  const email = message && await gmailRequest(`messages/${encodeURIComponent(message)}?format=full`, token, alias);
-  const emails = email ? [email] : thread ? (await gmailRequest(`threads/${thread}?format=full`, token))?.messages : [];
+  const format = dateOnly ? "metadata&metadataHeaders=Date" : "full";
+  const email = message && await gmailRequest(`messages/${encodeURIComponent(message)}?format=${format}`, token, alias);
+  const emails = email ? [email] : thread ? (await gmailRequest(`threads/${thread}?format=${format}`, token))?.messages : [];
   if (!emails?.length) {
     if (alias) return null;
     if (accessToken === token) resetGmailConnection();
     throw new Error("Gmail could not find this email. Try again with the Gmail account that can open it.");
   }
-  return emailPdf(await Promise.all(emails.map((item) => emailText(item, token))));
+  const dateHeader = emails[0].payload.headers?.find(({ name }) => name.toLowerCase() === "date");
+  const timestamp = Date.parse(dateHeader?.value);
+  const sentAt = Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+  const data = dateOnly ? null : emailPdf(await Promise.all(emails.map((item) => emailText(item, token))));
+  return { sentAt, data };
 }

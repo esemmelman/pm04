@@ -1,4 +1,4 @@
-import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=4";
+import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=5";
 
 // Supabase browser SDK 2.119.0, vendored with its MIT license.
 const cloud = window.supabase.createClient(
@@ -725,8 +725,10 @@ function entries(item, path, field, singular) {
     const query = label(node("input", { type: "search", required: true, placeholder: "Subject or sender" }), "Search Gmail");
     const search = node("button", { type: "submit" }, "Find email");
     const results = node("div", { className: "gmail-search-results" });
+    const searchHint = node("small");
+    const time = node("time", { className: "url-timestamp", hidden: true });
     const searchForm = node("form", { className: "gmail-search", hidden: true },
-      node("small", {}, "Choose the email to save as a PDF."),
+      searchHint,
       node("div", { className: "entry-links" }, query, search), results);
     const pdfControls = node("div", { className: "gmail-pdf-status", hidden: true }, pdfStatus, retryPdf, searchForm);
     let searchAddress;
@@ -766,29 +768,44 @@ function entries(item, path, field, singular) {
       pdfStatus.textContent = status || "";
       pdfStatus.hidden = !status;
       const gmail = isGmailUrl(href);
+      const timestamp = gmail ? (saved ? pdf.sentAt : null) : current?.timestamp;
+      time.hidden = !fields.hidden || !Number.isFinite(Date.parse(timestamp));
+      if (!time.hidden) {
+        const parts = Object.fromEntries(urlDateFormat.formatToParts(new Date(timestamp)).map(({ type, value }) => [type, value]));
+        const { month, day, weekday, hour, minute, dayPeriod } = parts;
+        time.dateTime = timestamp;
+        time.textContent = `${month}-${day} ${weekday} ${hour}:${minute} ${dayPeriod.toLowerCase()}`;
+      }
       const searching = gmail && (!canCaptureGmailUrl(href) || (capture?.address === href && capture.search));
       if (searchAddress && (!searching || searchAddress !== href)) results.replaceChildren();
       searchAddress = searching ? href : undefined;
       retryPdf.hidden = searching || Boolean(status && capture.pending);
       searchForm.hidden = !searching || Boolean(status && capture.pending);
-      pdfControls.hidden = !fields.hidden || saved || !gmail;
+      retryPdf.textContent = saved ? "Get email date" : "Save PDF";
+      searchHint.textContent = saved ? "Choose the email to get its date." : "Choose the email to save as a PDF.";
+      pdfControls.hidden = !fields.hidden || !gmail || (saved && Object.hasOwn(pdf, "sentAt"));
     };
     async function savePdf(messageId) {
       const address = httpUrl(control.value);
       const currentEntry = () => entryPath.reduce((parent, key) => parent?.[key], workspace);
       const existing = gmailCaptures.get(id);
-      if (!isGmailUrl(address) || (!messageId && !canCaptureGmailUrl(address)) || currentEntry()?.gmailPdf?.address === address ||
+      const pdf = currentEntry()?.gmailPdf;
+      const dateOnly = pdf?.address === address;
+      if (!isGmailUrl(address) || (!messageId && !canCaptureGmailUrl(address)) || (dateOnly && Object.hasOwn(pdf, "sentAt")) ||
           (existing?.address === address && existing.pending)) return;
       const owner = userId;
-      const capture = { address, pending: true, message: "Saving email PDF…" };
+      const capture = { address, pending: true, message: dateOnly ? "Getting email date…" : "Saving email PDF…" };
       capture.search = Boolean(existing?.address === address && existing.search);
       gmailCaptures.set(id, capture);
       updateLink();
       try {
-        const data = await captureGmailPdf(address, messageId);
+        const result = await captureGmailPdf(address, messageId, { dateOnly });
         const current = currentEntry();
         if (gmailCaptures.get(id) === capture && owner === userId && current && httpUrl(current.address) === address) {
-          if (data) edit([...entryPath, "gmailPdf"], { address, data });
+          if (result) {
+            const data = dateOnly ? current.gmailPdf?.data : result.data;
+            if (data) edit([...entryPath, "gmailPdf"], { address, data, sentAt: result.sentAt });
+          }
           else {
             capture.search = true;
             capture.message = "Gmail couldn’t open this message by its link.";
@@ -823,14 +840,6 @@ function entries(item, path, field, singular) {
     };
     updateLink();
     const actions = node("div", { className: "entry-actions" }, editButton, remove);
-    const time = node("time", { className: "url-timestamp", hidden: true });
-    if (Number.isFinite(Date.parse(url.timestamp))) {
-      const parts = Object.fromEntries(urlDateFormat.formatToParts(new Date(url.timestamp)).map(({ type, value }) => [type, value]));
-      const { month, day, weekday, hour, minute, dayPeriod } = parts;
-      time.dateTime = url.timestamp;
-      time.textContent = `${month}-${day} ${weekday} ${hour}:${minute} ${dayPeriod.toLowerCase()}`;
-      time.hidden = false;
-    }
     section.append(node("div", { className: "entry url-entry" }, node("div", {},
       node("div", { className: "entry-links" }, link, pdfLink), pdfControls, fields), time, actions));
   });
