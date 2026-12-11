@@ -1183,8 +1183,9 @@ function projectList(projects, prefix, selectedId) {
     }, name, node("button", { type: "submit" }, "Add project"));
     panel.append(create);
   }
-  return node("div", { className: "project-board" }, panel,
-    selected ? projectCard(selectedId, selected[1], prefix) : null);
+  const board = node("div", { className: "project-board" }, panel);
+  if (selected) board.append(projectCard(selectedId, selected[1], prefix));
+  return board;
 }
 
 function render() {
