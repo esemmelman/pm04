@@ -701,8 +701,21 @@ function entries(item, path, field, singular) {
     fields.prepend(node("label", {}, "Friendly name", friendlyName));
     fields.hidden = true;
     const link = node("a", { target: "_blank", rel: "noopener noreferrer" });
-    const pdfLink = node("a", { download: "gmail-email.pdf", textContent: "PDF", hidden: true });
-    label(pdfLink, "Download email PDF");
+    const pdfLink = node("a", {
+      className: "email-pdf-link", target: "_blank", rel: "noopener", textContent: "PDF", hidden: true,
+      onclick() {
+        const data = pdfLink.getAttribute("href");
+        if (!data?.startsWith("data:application/pdf;base64,")) return;
+        const bytes = Uint8Array.from(atob(data.slice(data.indexOf(",") + 1)), (char) => char.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        pdfLink.href = url;
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+          if (pdfLink.href === url) pdfLink.href = data;
+        }, 60000);
+      }
+    });
+    label(pdfLink, "Open email PDF");
     const pdfStatus = node("small", { role: "status", hidden: true });
     const retryPdf = button("Save PDF", () => savePdf());
     const query = label(node("input", { type: "search", required: true, placeholder: "Subject or sender" }), "Search Gmail");
