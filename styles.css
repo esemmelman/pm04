@@ -182,7 +182,9 @@ main:has(.task-detail) { padding-bottom: 0; }
 .entry { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
 .entry-fields { display: grid; gap: 8px; }
 .entry-fields[hidden] { display: none; }
-.entry-actions { display: grid; gap: 8px; }
+.entry:has(a:not([hidden])) { align-items: center; }
+.entry-actions { display: flex; gap: 8px; }
+.entry-actions button { padding: 2px 7px; font: inherit; }
 .entry a { color: var(--accent); overflow-wrap: anywhere; }
 .note-timestamp { color: #52675f; font-size: .8rem; font-weight: 400; white-space: pre; font-variant-numeric: tabular-nums; }
 .note-timestamp:not([hidden]) { display: block; margin-bottom: 6px; }
