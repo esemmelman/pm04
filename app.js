@@ -681,7 +681,8 @@ function entries(item, path, field, singular, title, project) {
     const id = crypto.randomUUID();
     edit([...path, field, id], isUrl ? { address: "", name: "" } : { html: "", timestamp: new Date().toISOString() });
     render();
-    document.getElementById(id)?.focus();
+    if (isUrl) document.getElementById("edit-url-" + id)?.click();
+    else document.getElementById(id)?.focus();
   });
   const section = node("section");
   if (!project) section.append(node("div", { className: "section-heading" }, node("h3", {}, title), add));
@@ -703,23 +704,37 @@ function entries(item, path, field, singular, title, project) {
     label(remove, "Remove " + singular + " " + (index + 1));
     const fields = node("div", { className: "entry-fields" },
       isUrl ? node("label", {}, "URL " + (index + 1), control) : note.panel);
-    const entry = node("div", { className: "entry" }, fields, remove);
-    if (isUrl) {
-      fields.prepend(node("label", {}, "Friendly name", friendlyName));
-      const link = node("a", { target: "_blank", rel: "noopener noreferrer" });
-      const updateLink = () => {
-        const href = httpUrl(control.value);
-        link.textContent = friendlyName.value.trim() || "Open URL";
-        link.hidden = !href;
-        if (href) link.href = href;
-        else link.removeAttribute("href");
-      };
-      control.addEventListener("input", updateLink);
-      friendlyName.addEventListener("input", updateLink);
-      updateLink();
-      entry.append(link);
+    if (!isUrl) {
+      section.append(node("div", { className: "entry" }, fields, remove));
+      return;
     }
-    section.append(entry);
+
+    fields.prepend(node("label", {}, "Friendly name", friendlyName));
+    fields.hidden = true;
+    const link = node("a", { target: "_blank", rel: "noopener noreferrer" });
+    const updateLink = () => {
+      const href = httpUrl(control.value);
+      link.textContent = friendlyName.value.trim() || control.value.trim() || "Untitled URL";
+      if (href) link.href = href;
+      else link.removeAttribute("href");
+    };
+    const editButton = button("Edit", () => {
+      fields.hidden = !fields.hidden;
+      link.hidden = !fields.hidden;
+      editButton.textContent = fields.hidden ? "Edit" : "Done";
+      updateLink();
+      if (fields.hidden) editButton.focus();
+      else friendlyName.focus();
+    });
+    editButton.id = "edit-url-" + id;
+    fields.onkeydown = (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      editButton.click();
+    };
+    updateLink();
+    const actions = node("div", { className: "entry-actions" }, editButton, remove);
+    section.append(node("div", { className: "entry" }, node("div", {}, link, fields), actions));
   });
   return { section, add };
 }

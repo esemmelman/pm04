@@ -181,7 +181,9 @@ main:has(.task-detail) { padding-bottom: 0; }
 .detail textarea { resize: vertical; }
 .entry { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
 .entry-fields { display: grid; gap: 8px; }
-.entry a { color: var(--accent); grid-column: 1; overflow-wrap: anywhere; }
+.entry-fields[hidden] { display: none; }
+.entry-actions { display: grid; gap: 8px; }
+.entry a { color: var(--accent); overflow-wrap: anywhere; }
 .note-timestamp { color: #52675f; font-size: .8rem; font-weight: 400; white-space: pre; font-variant-numeric: tabular-nums; }
 .note-timestamp:not([hidden]) { display: block; margin-bottom: 6px; }
 .note-tools {
