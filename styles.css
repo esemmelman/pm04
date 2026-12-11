@@ -27,9 +27,6 @@ button:disabled { opacity: .55; cursor: wait; }
 main:has(.project-board) { width: 100%; }
 .project-board { display: grid; grid-template-columns: minmax(max-content, 1fr) max-content minmax(0, 1fr); align-items: start; gap: 16px; padding: 12px 0 4px; overflow-x: auto; }
 .project-list { display: grid; gap: 8px; min-width: 10rem; justify-self: start; }
-.project-list-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.project-list-header label { font-weight: 600; }
-.project-list-header a { color: var(--accent); }
 .project-list select {
   justify-self: start;
   width: max-content;
@@ -43,10 +40,10 @@ main:has(.project-board) { width: 100%; }
 }
 .project-list option { font-weight: inherit; }
 .project-list-empty { margin: 0; }
-.project-list-header, .project-list-actions { contain: inline-size; }
-.project-list-actions { flex-wrap: wrap; gap: 4px 10px; }
+.project-list-toolbar { align-items: baseline; white-space: nowrap; }
+.project-list-actions { contain: inline-size; flex-wrap: wrap; gap: 4px 10px; }
 .project-list-actions[hidden] { display: none; }
-.project-list-action { padding: 0; border: 0; background: transparent; color: var(--accent); font-size: .875rem; text-decoration: underline; }
+.project-list-action { padding: 0; border: 0; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 600; text-decoration: underline; }
 .project-list-action:hover { background: transparent; }
 .project-list-action:disabled { cursor: default; }
 .project-list-actions input { flex: 1 1 140px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
