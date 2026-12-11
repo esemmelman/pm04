@@ -36,7 +36,6 @@ let realtimeReady = false;
 let lastSyncAttempt = 0;
 let needsRender = false;
 let draggedTask;
-let projectScroll = 0;
 let ganttViewportWidth = 0;
 const taskDrafts = new Map();
 
@@ -408,82 +407,16 @@ function dateCell(value, caption, onChange, onKeydown) {
   return cell;
 }
 
-const projectDoubleClickDelay = 400;
-
-function projectTitle(id, name, onNamed, prefix) {
-  const href = "#" + prefix + "project/" + id;
-  const caption = name || (prefix ? "Untitled project" : "Project name");
-  const className = name ? "project-title" : "project-title untitled";
-  const title = touchLayout.matches ? button(caption, null, className)
-    : node("a", { className, href, draggable: false }, caption);
-  Object.assign(title, {
-    draggable: false,
-    title: name || "Name this project"
-  });
-  let clickTimer;
-  function activate() {
-    if (!title.isConnected) return;
-    if (name || prefix) {
-      location.hash = href;
-    } else {
-      const input = label(node("input", {
-        className: "project-title inline-project-title",
-        placeholder: "Project name", maxLength: 100, enterKeyHint: "done", autocomplete: "off"
-      }), "Project name");
-      let finished = false;
-      function finish(save, focusTitle) {
-        if (finished || !input.isConnected) return;
-        finished = true;
-        const newName = save ? input.value.trim() : "";
-        if (newName) edit(["projects", id, "title"], newName);
-        const nextTitle = newName ? projectTitle(id, newName, onNamed, prefix) : title;
-        input.replaceWith(nextTitle);
-        if (newName) onNamed(newName);
-        if (focusTitle) nextTitle.focus();
-      }
-      input.onkeydown = (keyEvent) => {
-        if (keyEvent.isComposing || !["Enter", "Escape"].includes(keyEvent.key)) return;
-        keyEvent.preventDefault();
-        finish(keyEvent.key === "Enter", true);
-      };
-      input.onblur = () => finish(true, false);
-      title.replaceWith(input);
-      input.focus();
-    }
-  }
-  title.onclick = (event) => {
-    if ((name || prefix) && title.tagName === "A" && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
-    event.preventDefault();
-    clearTimeout(clickTimer);
-    if (event.detail === 0) activate();
-    else if (event.detail === 1) clickTimer = setTimeout(activate, projectDoubleClickDelay);
-  };
-  return title;
-}
-
-function projectCard(id, project, onNamed, prefix) {
+function projectCard(id, project, prefix) {
   const path = ["projects", id];
   const tasks = orderedTasks(project);
-  const title = projectTitle(id, project.title, onNamed, prefix);
+  const title = node("a", {
+    className: "project-title", href: "#" + prefix + "project/" + id, draggable: false
+  }, project.title || "Untitled project");
   const heading = node("div", { className: "project-head" },
     button("Gantt", () => { location.hash = prefix + "gantt/project/" + id; }, "gantt-button"),
     node("h2", {}, title),
     button("Gantt All", () => { location.hash = prefix + "gantt/all/" + id; }, "gantt-button"));
-  const toggleArchive = () => { location.hash = prefix ? "" : "archive"; };
-  const archiveGesture = (target) => !target.closest(".gantt-button, input");
-  heading.ondblclick = (event) => {
-    if (archiveGesture(event.target)) {
-      event.preventDefault();
-      toggleArchive();
-    }
-  };
-  let lastTap = -Infinity;
-  heading.onclick = (event) => {
-    if (!touchLayout.matches || event.detail !== 1 || !archiveGesture(event.target)) return;
-    const now = performance.now();
-    if (now - lastTap < projectDoubleClickDelay) toggleArchive();
-    lastTap = now;
-  };
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
   sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
@@ -739,6 +672,12 @@ function entries(item, path, field, singular, title, project) {
   return { section, add };
 }
 
+function deleteProject(id) {
+  if (!Object.hasOwn(workspace.projects, id) || !confirm("Delete this project and all its tasks, notes, and URLs?")) return false;
+  edit(["projects", id], null);
+  return true;
+}
+
 function detail(item, path, prefix) {
   const project = path.length === 2;
   const field = project ? "title" : "name";
@@ -765,7 +704,7 @@ function detail(item, path, prefix) {
   const header = project ? node("div", { className: "project-detail-header" },
     heading, node("div", { className: "project-detail-add" }, notes.add, urls.add)) : heading;
   const page = node("article", { className: project ? "detail" : "detail task-detail" },
-    node("a", { href: "#" + prefix }, prefix ? "← Archived" : "← Projects"),
+    node("a", { href: "#" + prefix + "projects/" + path[1] }, prefix ? "← Archived" : "← Projects"),
     header,
     node("label", { className: "archive-control" }, archive, "Archive"),
     node("label", {}, "Description", description),
@@ -774,8 +713,12 @@ function detail(item, path, prefix) {
   );
   if (!project || Object.hasOwn(workspace.projects, path[1])) {
     const deleteButton = button(project ? "Delete project" : "Delete task", () => {
-      const question = project ? "Delete this project and all its tasks, notes, and URLs?" : "Delete this task?";
-      if (confirm(question)) { edit(path, null); location.hash = prefix; }
+      if (project) {
+        if (deleteProject(path[1])) location.hash = prefix;
+      } else if (confirm("Delete this task?")) {
+        edit(path, null);
+        location.hash = prefix + "projects/" + path[1];
+      }
     }, "secondary danger");
     (project ? header : page).append(deleteButton);
   }
@@ -1198,176 +1141,56 @@ function gantt(projects, all, returnProjectId, prefix) {
   };
 }
 
-function projectBoard(projects, prefix) {
-  const archiveHeader = prefix ? node("div", { className: "archive-header" },
-    node("a", { href: "#" }, "← Projects"), node("h2", {}, "Archived")) : null;
-  if (!projects.length) {
-    return node("div", { className: "project-board" }, archiveHeader, node("p", {}, "No archived projects or tasks."));
-  }
-  const strip = label(node("div", { className: "projects", tabIndex: 0, role: "region" }), "Projects");
-  const nav = label(node("nav", { className: "project-pages" }), "Choose project");
-  const cards = new Map();
-  let activeIds = projects.filter(([, project]) => !isBlankProject(project)).map(([id]) => id);
-  let sourceId;
-  let dropCard;
-  let dragPoint;
-  let scrollFrame;
+function projectList(projects, prefix, selectedId) {
+  const nameOf = (project) => project.title.trim() || "Untitled project";
+  const sorted = projects.filter(([, project]) => !isBlankProject(project))
+    .sort(([, a], [, b]) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base" }));
+  const selected = sorted.find(([id]) => id === selectedId);
+  const list = node("select", {
+    id: "project-list", size: 8, disabled: !sorted.length,
+    onchange() { location.hash = prefix + "projects/" + list.value; }
+  }, ...sorted.map(([id, project]) => node("option", { value: id }, nameOf(project))));
+  list.value = selected?.[0] || "";
 
-  function markProjectDrop(element) {
-    if (dropCard) delete dropCard.dataset.projectDrop;
-    const card = element?.closest("[data-project-reorderable]");
-    const id = card?.dataset.projectId;
-    dropCard = id && id !== sourceId ? card : undefined;
-    if (dropCard) dropCard.dataset.projectDrop = activeIds.indexOf(sourceId) < activeIds.indexOf(id) ? "after" : "before";
-    return dropCard;
-  }
-
-  function scrollProjectEdge() {
-    scrollFrame = undefined;
-    if (!strip.isConnected || !sourceId || !dragPoint || dragPoint.x < strip.getBoundingClientRect().right - 28) return;
-    const previous = strip.scrollLeft;
-    strip.scrollLeft += 8;
-    if (strip.scrollLeft === previous) return;
-    markProjectDrop(document.elementFromPoint(dragPoint.x, dragPoint.y));
-    scrollFrame = requestAnimationFrame(scrollProjectEdge);
-  }
-
-  function clearProjectHover() {
-    cancelAnimationFrame(scrollFrame);
-    scrollFrame = dragPoint = undefined;
-    markProjectDrop(null);
-  }
-
-  function finishProjectDrag() {
-    delete cards.get(sourceId).dataset.projectDragging;
-    delete strip.dataset.projectDragActive;
-    sourceId = undefined;
-    clearProjectHover();
-  }
-
-  strip.ondragover = (event) => {
-    if (!sourceId) return;
-    dragPoint = { x: event.clientX, y: event.clientY };
-    if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(scrollProjectEdge);
-    if (!markProjectDrop(event.target)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-  };
-  strip.ondragleave = (event) => {
-    if (!sourceId || strip.contains(event.relatedTarget)) return;
-    const { left, right, top, bottom } = strip.getBoundingClientRect();
-    if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) return;
-    clearProjectHover();
-  };
-  strip.ondrop = (event) => {
-    if (!sourceId) return;
-    const anchor = markProjectDrop(event.target)?.dataset.projectId;
-    if (!anchor) return;
-    event.preventDefault();
-    const id = sourceId;
-    finishProjectDrag();
-    placeProject(id, anchor);
-  };
-
-  function placeProject(id, anchor) {
-    if (!anchor || id === anchor) return;
-    const after = activeIds.indexOf(id) < activeIds.indexOf(anchor);
-    saveOperation({ projectMove: { id, anchor, after } });
-    render();
-  }
-
-  function enableProjectDrag(card, id) {
-    card.dataset.projectReorderable = "";
-    card.draggable = !touchLayout.matches;
-    card.ondragstart = (event) => {
-      if (event.target !== card) return;
-      sourceId = id;
-      strip.dataset.projectDragActive = "";
-      card.dataset.projectDragging = "";
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", card.querySelector(".project-title").textContent);
-    };
-    card.ondragend = (event) => {
-      if (event.target !== card || sourceId !== id) return;
-      finishProjectDrag();
-      if (needsRender) render();
-    };
-    const heading = card.querySelector(".project-head");
-    const title = heading.querySelector(".project-title");
-    title.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
-    const neighbor = (direction) => activeIds[activeIds.indexOf(id) + direction];
-    heading.onkeydown = (event) => {
-      if (!event.target.matches("a.project-title, button.project-title") ||
-        !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-      event.preventDefault();
-      placeProject(id, neighbor(event.key === "ArrowLeft" ? -1 : 1));
-    };
-
-    if (touchLayout.matches) {
-      let direction;
-      enableTouchDrag(heading, {
-        canStart: (target) => !target.closest(".gantt-button, input"),
-        arm: () => { card.dataset.projectDragging = ""; },
-        move(_point, dx, dy) {
-          direction = Math.abs(dx) >= 35 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : undefined;
-        },
-        finish(drop) {
-          delete card.dataset.projectDragging;
-          if (drop && direction) placeProject(id, neighbor(direction));
-          direction = undefined;
-          if (needsRender) render();
-        }
-      });
-    }
-  }
-
-  function appendProject([id, project], index) {
-    const card = projectCard(id, project, (name) => {
-      label(control, name);
-      const entries = projectEntries(workspace);
-      activeIds = entries.filter(([, item]) => !isBlankProject(item)).map(([key]) => key);
-      entries.forEach((entry, position) => {
-        if (!cards.has(entry[0])) appendProject(entry, position);
-      });
-      if (activeIds.length > 1) {
-        for (const key of activeIds) {
-          const activeCard = cards.get(key);
-          if (!activeCard.hasAttribute("data-project-reorderable")) enableProjectDrag(activeCard, key);
-        }
-        card.querySelector(".project-title").setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
+  const editProject = button("Edit project", () => {
+    location.hash = prefix + "project/" + selectedId;
+  });
+  const remove = button("Delete project", () => {
+    if (deleteProject(selectedId)) location.hash = prefix;
+  }, "secondary danger");
+  editProject.disabled = remove.disabled = !selected;
+  const panel = node("div", { className: "project-list" },
+    node("div", { className: "project-list-header" },
+      node("label", { htmlFor: list.id }, prefix ? "Archived projects" : "Projects"),
+      node("a", { href: prefix ? "#" : "#archive" }, prefix ? "Active projects" : "Archive")),
+    sorted.length ? list : node("p", { className: "project-list-empty" },
+      prefix ? "No archived projects or tasks." : "No projects yet."),
+    node("div", { className: "actions project-list-actions" }, editProject, remove));
+  if (!prefix) {
+    const name = label(node("input", {
+      placeholder: "Project name", maxLength: 100, required: true
+    }), "New project name");
+    const create = node("form", {
+      className: "actions project-list-actions",
+      onsubmit(event) {
+        event.preventDefault();
+        const title = name.value.trim();
+        if (!title) { name.focus(); return; }
+        const id = "project-" + crypto.randomUUID();
+        edit(["projects", id], { ...blankProject(), title });
+        location.hash = "projects/" + id;
       }
-      updatePage();
-    }, prefix);
-    const control = label(button("", () => {
-      strip.scrollLeft = card.offsetLeft - strip.firstElementChild.offsetLeft;
-    }, "project-page"), project.title || "Project " + (index + 1));
-    cards.set(id, card);
-    card.dataset.projectId = id;
-    if (!prefix && activeIds.includes(id) && activeIds.length > 1) enableProjectDrag(card, id);
-    strip.append(card);
-    nav.append(control);
+    }, name, node("button", { type: "submit" }, "Add project"));
+    panel.append(create);
   }
-  projects.forEach(appendProject);
-  const updatePage = () => {
-    const selected = Math.round(strip.scrollLeft / (strip.clientWidth + 9));
-    Array.from(nav.children).forEach((control, index) => control.setAttribute("aria-current", String(selected === index)));
-  };
-  strip.addEventListener("scroll", updatePage, { passive: true });
-  nav.firstElementChild.setAttribute("aria-current", "true");
-  const board = node("div", { className: "project-board" }, strip, nav);
-  if (archiveHeader) board.prepend(archiveHeader);
-  return board;
-}
-
-function projectStartOffset(strip, id) {
-  const card = Array.from(strip?.children || []).find((element) => element.dataset.projectId === id);
-  return card ? card.offsetLeft - strip.firstElementChild.offsetLeft : null;
+  return node("div", { className: "project-board" }, panel,
+    selected ? projectCard(selectedId, selected[1], prefix) : null);
 }
 
 function render() {
   needsRender = false;
-  const previous = $("view").querySelector(".projects");
-  if (previous) projectScroll = previous.scrollLeft;
+  const previousList = $("project-list");
+  const listFocused = previousList && previousList === document.activeElement;
   const previousGantt = $("view").querySelector(".gantt-scroll");
   const ganttTop = previousGantt?.scrollTop || 0;
   const dayWidth = previousGantt?.querySelector(".gantt-date").getBoundingClientRect().width;
@@ -1378,11 +1201,6 @@ function render() {
   const archive = parts[0] === "archive";
   const prefix = archive ? "archive/" : "";
   const [route, projectId, taskId] = archive ? parts.slice(1) : parts;
-  if (previous && previous.hasAttribute("data-archive-view") !== archive) projectScroll = 0;
-  const returnProject = route === "projects" ? projectId : null;
-  const previousStart = returnProject ? projectStartOffset(previous, returnProject) : null;
-  const alignProject = returnProject && (previous?.dataset.returnProject !== returnProject ||
-    previousStart === null || Math.abs(projectScroll - previousStart) < 1);
   const project = Object.hasOwn(workspace.projects, projectId) && workspace.projects[projectId];
   const task = project && Object.hasOwn(project.tasks, taskId) && project.tasks[taskId];
   const projects = projectEntries(workspace, archive);
@@ -1399,23 +1217,13 @@ function render() {
   } else if (route === "gantt" && projectId === "project" && chartProject) {
     ({ chart: view, fit: fitGantt } = gantt([chartProject], false, chartProject[0], prefix));
   } else {
-    view = projectBoard(projects, prefix);
+    view = projectList(projects, prefix, route === "projects" ? projectId : undefined);
   }
   $("view").replaceChildren(view);
   fitGantt?.();
-  const strip = view.querySelector(".projects");
-  if (strip) {
-    strip.toggleAttribute("data-archive-view", archive);
-    const start = returnProject ? projectStartOffset(strip, returnProject) : null;
-    if (start !== null) {
-      strip.dataset.returnProject = returnProject;
-      if (start + strip.clientWidth > strip.scrollWidth) {
-        strip.style.setProperty("--project-scroll-end", (start + strip.clientWidth - 1) + "px");
-      }
-      if (alignProject) projectScroll = start;
-    }
-    strip.scrollLeft = projectScroll;
-  }
+  const list = $("project-list");
+  if (list && previousList?.value === list.value) list.scrollTop = previousList.scrollTop;
+  if (listFocused) list?.focus({ preventScroll: true });
   const chart = view.querySelector(".gantt-scroll");
   if (chart && visibleDay !== null) {
     const newFirst = Number(chart.firstElementChild.dataset.ganttFirst);
@@ -1443,7 +1251,7 @@ function editingView(element) {
 
 function refreshWorkspaceView() {
   const active = document.activeElement;
-  if ($("view").querySelector("[data-project-dragging], [data-task-dragging], [data-gantt-dragging], [data-gantt-row-dragging]")) {
+  if ($("view").querySelector("[data-task-dragging], [data-gantt-dragging], [data-gantt-row-dragging]")) {
     needsRender = true;
   } else if (active.matches(".new-task")) {
     const { id, selectionStart, selectionEnd } = active;
