@@ -164,7 +164,13 @@ main:has(.task-detail) { padding-bottom: 0; }
 .task-detail { min-height: 100dvh; }
 .detail > a, dialog a { color: var(--accent); }
 .detail h2 { margin: 12px 0 18px; }
+.project-detail-header, .project-detail-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.project-detail-header { margin: 12px 0 18px; }
+.project-detail-header h2 { min-width: 0; max-width: 100%; margin: 0; }
+.project-detail-header .detail-title { field-sizing: content; width: auto; min-width: min(100%, 8ch); max-width: 100%; }
+.project-detail-header > .danger { margin-left: auto; }
 .detail section { margin-top: 24px; }
+.detail section:empty { display: none; }
 .detail h3 { margin: 0; font-size: 1.02rem; }
 .detail .section-heading { justify-content: space-between; margin-bottom: 8px; }
 .detail label, dialog label { display: block; font-weight: 600; }

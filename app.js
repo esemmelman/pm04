@@ -675,17 +675,16 @@ function noteField(id, value, path, caption) {
   };
 }
 
-function entries(item, path, field, singular, title) {
+function entries(item, path, field, singular, title, project) {
   const isUrl = field === "urls";
-  const section = node("section", {}, node("div", { className: "section-heading" },
-    node("h3", {}, title),
-    button("Add " + singular, () => {
-      const id = crypto.randomUUID();
-      edit([...path, field, id], isUrl ? { address: "", name: "" } : { html: "", timestamp: new Date().toISOString() });
-      render();
-      document.getElementById(id)?.focus();
-    })
-  ));
+  const add = button("Add " + singular, () => {
+    const id = crypto.randomUUID();
+    edit([...path, field, id], isUrl ? { address: "", name: "" } : { html: "", timestamp: new Date().toISOString() });
+    render();
+    document.getElementById(id)?.focus();
+  });
+  const section = node("section");
+  if (!project) section.append(node("div", { className: "section-heading" }, node("h3", {}, title), add));
   Object.entries(item[field] || {}).forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
     const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
@@ -722,7 +721,7 @@ function entries(item, path, field, singular, title) {
     }
     section.append(entry);
   });
-  return section;
+  return { section, add };
 }
 
 function detail(item, path, prefix) {
@@ -745,19 +744,25 @@ function detail(item, path, prefix) {
     onchange(event) { edit([...path, "archived"], event.currentTarget.checked); }
   });
   const description = editor("textarea", item.description || "", [...path, "description"], { rows: project ? 2 : 5 });
+  const notes = entries(item, path, "notes", "note", "Notes", project);
+  const urls = entries(item, path, "urls", "URL", "URLs", project);
+  const heading = node("h2", {}, name);
+  const header = project ? node("div", { className: "project-detail-header" },
+    heading, node("div", { className: "project-detail-add" }, notes.add, urls.add)) : heading;
   const page = node("article", { className: project ? "detail" : "detail task-detail" },
     node("a", { href: "#" + prefix }, prefix ? "← Archived" : "← Projects"),
-    node("h2", {}, name),
+    header,
     node("label", { className: "archive-control" }, archive, "Archive"),
     node("label", {}, "Description", description),
-    entries(item, path, "notes", "note", "Notes"),
-    entries(item, path, "urls", "URL", "URLs")
+    notes.section,
+    urls.section
   );
   if (!project || Object.hasOwn(workspace.projects, path[1])) {
-    page.append(button(project ? "Delete project" : "Delete task", () => {
+    const deleteButton = button(project ? "Delete project" : "Delete task", () => {
       const question = project ? "Delete this project and all its tasks, notes, and URLs?" : "Delete this task?";
       if (confirm(question)) { edit(path, null); location.hash = prefix; }
-    }, "secondary danger"));
+    }, "secondary danger");
+    (project ? header : page).append(deleteButton);
   }
   return page;
 }
