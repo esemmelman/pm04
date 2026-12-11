@@ -571,6 +571,9 @@ const noteTags = new Set(["B", "STRONG", "I", "EM", "U", "BR", "DIV", "P", "UL",
 const noteDateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, weekday: "short"
 });
+const urlDateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "numeric", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", hour12: true
+});
 
 function showNoteTimestamp(time, timestamp) {
   if (!timestamp) return;
@@ -668,7 +671,8 @@ function entries(item, path, field, singular) {
   const isUrl = field === "urls";
   const add = button("Add " + singular, () => {
     const id = crypto.randomUUID();
-    edit([...path, field, id], isUrl ? { address: "", name: "" } : { html: "", timestamp: new Date().toISOString() });
+    const timestamp = new Date().toISOString();
+    edit([...path, field, id], isUrl ? { address: "", name: "", timestamp } : { html: "", timestamp });
     render();
     if (isUrl) document.getElementById("edit-url-" + id)?.click();
     else document.getElementById(id)?.focus();
@@ -819,8 +823,16 @@ function entries(item, path, field, singular) {
     };
     updateLink();
     const actions = node("div", { className: "entry-actions" }, editButton, remove);
-    section.append(node("div", { className: "entry" }, node("div", {},
-      node("div", { className: "entry-links" }, link, pdfLink), pdfControls, fields), actions));
+    const time = node("time", { className: "url-timestamp", hidden: true });
+    if (Number.isFinite(Date.parse(url.timestamp))) {
+      const parts = Object.fromEntries(urlDateFormat.formatToParts(new Date(url.timestamp)).map(({ type, value }) => [type, value]));
+      const { month, day, weekday, hour, minute, dayPeriod } = parts;
+      time.dateTime = url.timestamp;
+      time.textContent = `${month}-${day} ${weekday} ${hour}:${minute} ${dayPeriod.toLowerCase()}`;
+      time.hidden = false;
+    }
+    section.append(node("div", { className: "entry url-entry" }, node("div", {},
+      node("div", { className: "entry-links" }, link, pdfLink), pdfControls, fields), time, actions));
   });
   return { section, add };
 }
