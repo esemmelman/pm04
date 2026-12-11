@@ -1,3 +1,5 @@
+import { captureGmailPdf, isGmailUrl, resetGmailConnection } from "./gmail.js?v=1";
+
 // Supabase browser SDK 2.119.0, vendored with its MIT license.
 const cloud = window.supabase.createClient(
   "https://fgomaujsdblpzxhnnqrg.supabase.co",
@@ -37,6 +39,7 @@ let lastRevision = 0;
 let realtimeReady = false;
 let lastSyncAttempt = 0;
 let needsRender = false;
+const gmailCaptures = new Map();
 let draggedTask;
 let ganttViewportWidth = 0;
 const taskDrafts = new Map();
@@ -121,6 +124,10 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
   const parent = path.slice(0, -1).reduce((node, key) => node?.[key], target);
   if (!parent) return;
   const key = path.at(-1);
+  if (path.at(-3) === "urls") {
+    if (key === "gmailPdf" && httpUrl(parent.address) !== value?.address) return;
+    if (key === "address" && parent.gmailPdf?.address !== httpUrl(value || "")) delete parent.gmailPdf;
+  }
   if (value === null) delete parent[key];
   else {
     const next = structuredClone(value);
@@ -678,6 +685,7 @@ function entries(item, path, field, singular) {
     const remove = button("Remove", () => {
       const empty = isUrl ? !control.value && !friendlyName.value : !control.textContent.trim();
       if (empty || confirm("Remove this " + singular + "?")) {
+        if (isUrl) gmailCaptures.delete(id);
         edit(entryPath, null);
         render();
       }
@@ -693,18 +701,63 @@ function entries(item, path, field, singular) {
     fields.prepend(node("label", {}, "Friendly name", friendlyName));
     fields.hidden = true;
     const link = node("a", { target: "_blank", rel: "noopener noreferrer" });
+    const pdfLink = node("a", { download: "gmail-email.pdf", textContent: "PDF", hidden: true });
+    label(pdfLink, "Download email PDF");
+    const pdfStatus = node("small", { role: "status", hidden: true });
+    const retryPdf = button("Save PDF", () => savePdf());
+    const pdfControls = node("div", { className: "gmail-pdf-status", hidden: true }, pdfStatus, retryPdf);
     const updateLink = () => {
       const href = httpUrl(control.value);
       link.textContent = friendlyName.value.trim() || control.value.trim() || "Untitled URL";
       if (href) link.href = href;
       else link.removeAttribute("href");
+      const current = entryPath.reduce((parent, key) => parent?.[key], workspace);
+      const pdf = current?.gmailPdf;
+      const saved = pdf?.address === href && typeof pdf.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(pdf.data);
+      pdfLink.hidden = !fields.hidden || !saved;
+      if (saved) pdfLink.href = "data:application/pdf;base64," + pdf.data;
+      else pdfLink.removeAttribute("href");
+      const capture = gmailCaptures.get(id);
+      const status = capture?.address === href ? capture.message : "";
+      pdfStatus.textContent = status || "";
+      pdfStatus.hidden = !status;
+      retryPdf.hidden = Boolean(status && capture.pending);
+      pdfControls.hidden = !fields.hidden || saved || !isGmailUrl(href);
     };
+    async function savePdf() {
+      const address = httpUrl(control.value);
+      const currentEntry = () => entryPath.reduce((parent, key) => parent?.[key], workspace);
+      const existing = gmailCaptures.get(id);
+      if (!isGmailUrl(address) || currentEntry()?.gmailPdf?.address === address ||
+          (existing?.address === address && existing.pending)) return;
+      const owner = userId;
+      const capture = { address, pending: true, message: "Saving email PDF…" };
+      gmailCaptures.set(id, capture);
+      updateLink();
+      try {
+        const data = await captureGmailPdf(address);
+        const current = currentEntry();
+        if (gmailCaptures.get(id) === capture && owner === userId && current && httpUrl(current.address) === address) {
+          edit([...entryPath, "gmailPdf"], { address, data });
+        }
+      } catch (error) {
+        capture.message = error.message || "Could not save the email PDF.";
+        capture.pending = false;
+      } finally {
+        if (gmailCaptures.get(id) === capture && capture.pending) gmailCaptures.delete(id);
+        if (link.isConnected) updateLink();
+        else refreshWorkspaceView();
+      }
+    }
     const editButton = button("Edit", () => {
       fields.hidden = !fields.hidden;
       link.hidden = !fields.hidden;
       editButton.textContent = fields.hidden ? "Edit" : "Done";
       updateLink();
-      if (fields.hidden) editButton.focus();
+      if (fields.hidden) {
+        editButton.focus();
+        savePdf();
+      }
       else friendlyName.focus();
     });
     editButton.id = "edit-url-" + id;
@@ -715,7 +768,8 @@ function entries(item, path, field, singular) {
     };
     updateLink();
     const actions = node("div", { className: "entry-actions" }, editButton, remove);
-    section.append(node("div", { className: "entry" }, node("div", {}, link, fields), actions));
+    section.append(node("div", { className: "entry" }, node("div", {},
+      node("div", { className: "entry-links" }, link, pdfLink), pdfControls, fields), actions));
   });
   return { section, add };
 }
@@ -1459,6 +1513,7 @@ $("connect").onsubmit = async (event) => {
       email: $("email").value.trim(), password: $("password").value
     });
     if (error) throw error;
+    if (userId !== data.user.id) resetGmailConnection();
     userId = data.user.id;
     const connected = await sync();
     watchWorkspace();
@@ -1477,6 +1532,7 @@ $("disconnect").onclick = async () => {
     $("status").textContent = signedOut.error.message;
     return;
   }
+  resetGmailConnection();
   userId = null;
   watchWorkspace();
   syncProblem = false;

@@ -172,6 +172,10 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .entry-actions { display: flex; gap: 8px; }
 .entry-actions button { padding: 2px 7px; font: inherit; }
 .entry a { color: var(--accent); overflow-wrap: anywhere; }
+.entry-links, .gmail-pdf-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.gmail-pdf-status { margin-top: 4px; }
+.gmail-pdf-status[hidden] { display: none; }
+.gmail-pdf-status button { padding: 2px 7px; font: inherit; }
 .note-timestamp { color: #52675f; font-size: .8rem; font-weight: 400; white-space: pre; font-variant-numeric: tabular-nums; }
 .note-timestamp:not([hidden]) { display: block; margin-bottom: 6px; }
 .note-tools {
