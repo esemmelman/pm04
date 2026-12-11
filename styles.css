@@ -53,8 +53,8 @@ main:has(.project-board) { width: 100%; }
 .android-project-list a {
   display: flex;
   align-items: center;
-  min-height: 48px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 6px 10px;
   color: inherit;
   font-weight: 700;
   text-decoration: none;
@@ -150,19 +150,14 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var
 .detail textarea, .detail label input, #credentials input { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; }
 .section-heading button { white-space: nowrap; }
 .detail { max-width: 760px; margin: auto; padding: clamp(16px, 4vw, 32px); }
-main:has(.task-detail) { padding-bottom: 0; }
-.task-detail { min-height: 100dvh; }
 .detail > a, dialog a { color: var(--accent); }
-.detail h2 { margin: 12px 0 18px; }
-.project-detail-header, .project-detail-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.project-detail-header { margin: 12px 0 18px; }
-.project-detail-header h2 { min-width: 0; max-width: 100%; margin: 0; }
-.project-detail-header .detail-title { field-sizing: content; width: auto; min-width: min(100%, 8ch); max-width: 100%; }
-.project-detail-header > .danger { margin-left: auto; }
+.detail-header, .detail-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.detail-header { margin: 12px 0 18px; }
+.detail-header h2 { min-width: 0; max-width: 100%; margin: 0; }
+.detail-header .detail-title { field-sizing: content; width: auto; min-width: min(100%, 8ch); max-width: 100%; }
+.detail-header > .danger { margin-left: auto; }
 .detail section { margin-top: 24px; }
 .detail section:empty { display: none; }
-.detail h3 { margin: 0; font-size: 1.02rem; }
-.detail .section-heading { justify-content: space-between; margin-bottom: 8px; }
 .detail label, dialog label { display: block; font-weight: 600; }
 .detail .archive-control { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .detail .archive-control input { width: 16px; min-width: 16px; height: 16px; margin: 0; padding: 0; }
@@ -195,7 +190,6 @@ main:has(.task-detail) { padding-bottom: 0; }
 .note-body { min-height: 9rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 0 0 7px 7px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-body :is(ol, ul) { margin: 0; padding-inline-start: 24px; }
 .danger { color: #943327; }
-.detail > .danger { margin-top: 26px; }
 dialog { border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(440px, calc(100% - 32px)); color: inherit; }
 dialog::backdrop { background: #12272166; }
 dialog p { line-height: 1.45; }

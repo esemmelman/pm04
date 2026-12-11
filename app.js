@@ -657,7 +657,7 @@ function noteField(id, value, path, caption) {
   };
 }
 
-function entries(item, path, field, singular, title, project) {
+function entries(item, path, field, singular) {
   const isUrl = field === "urls";
   const add = button("Add " + singular, () => {
     const id = crypto.randomUUID();
@@ -667,7 +667,6 @@ function entries(item, path, field, singular, title, project) {
     else document.getElementById(id)?.focus();
   });
   const section = node("section");
-  if (!project) section.append(node("div", { className: "section-heading" }, node("h3", {}, title), add));
   Object.entries(item[field] || {}).forEach(([id, value], index) => {
     const entryPath = [...path, field, id];
     const url = isUrl && (typeof value === "string" ? { address: value, name: "" } : value);
@@ -746,13 +745,13 @@ function detail(item, path, prefix) {
     type: "checkbox", checked: Boolean(item.archived),
     onchange(event) { edit([...path, "archived"], event.currentTarget.checked); }
   });
-  const description = editor("textarea", item.description || "", [...path, "description"], { rows: project ? 2 : 5 });
-  const notes = entries(item, path, "notes", "note", "Notes", project);
-  const urls = entries(item, path, "urls", "URL", "URLs", project);
+  const description = editor("textarea", item.description || "", [...path, "description"], { rows: 2 });
+  const notes = entries(item, path, "notes", "note");
+  const urls = entries(item, path, "urls", "URL");
   const heading = node("h2", {}, name);
-  const header = project ? node("div", { className: "project-detail-header" },
-    heading, node("div", { className: "project-detail-add" }, notes.add, urls.add)) : heading;
-  const page = node("article", { className: project ? "detail" : "detail task-detail" },
+  const header = node("div", { className: "detail-header" },
+    heading, node("div", { className: "detail-add" }, notes.add, urls.add));
+  const page = node("article", { className: "detail" },
     node("a", { href: "#" + prefix + "projects/" + path[1] }, prefix ? "← Archived" : "← Projects"),
     header,
     node("label", { className: "archive-control" }, archive, "Archive"),
@@ -769,7 +768,7 @@ function detail(item, path, prefix) {
         location.hash = prefix + "projects/" + path[1];
       }
     }, "secondary danger");
-    (project ? header : page).append(deleteButton);
+    header.append(deleteButton);
   }
   return page;
 }
