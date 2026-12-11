@@ -78,7 +78,22 @@ async function gmailRequest(path, token) {
     if (accessToken === token) accessToken = undefined;
     throw new Error("Gmail access expired. Try saving the PDF again.");
   }
-  if (response.status === 403) throw new Error("Gmail denied access. Check that the Gmail API is enabled and your account is authorized.");
+  if (response.status === 403) {
+    const { error } = await response.json().catch(() => ({}));
+    const reasons = [...(error?.errors || []), ...(error?.details || [])].map(({ reason }) => reason);
+    if (reasons.includes("SERVICE_DISABLED") || reasons.includes("accessNotConfigured")) {
+      throw new Error("Enable Gmail API in the Google Cloud project that owns the PM04 OAuth client, then retry.");
+    }
+    if (reasons.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || reasons.includes("insufficientPermissions")) {
+      if (accessToken === token) resetGmailConnection();
+      throw new Error("Google did not grant Gmail read access. Retry and allow PM04 to read email.");
+    }
+    if (reasons.includes("domainPolicy")) throw new Error("Your Google Workspace administrator blocks Gmail access for PM04.");
+    if (reasons.some((reason) => /limitExceeded|quotaExceeded/i.test(reason || ""))) {
+      throw new Error("The Gmail API reached a usage limit. Try again later.");
+    }
+    throw new Error(error?.message ? "Gmail denied access: " + error.message : "Gmail denied access (403).");
+  }
   if (!response.ok) throw new Error("Gmail could not load the email. Try again.");
   return response.json();
 }

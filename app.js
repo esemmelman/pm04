@@ -1,4 +1,4 @@
-import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=2";
+import { canCaptureGmailUrl, captureGmailPdf, isGmailUrl, resetGmailConnection, searchGmailMessages } from "./gmail.js?v=3";
 
 // Supabase browser SDK 2.119.0, vendored with its MIT license.
 const cloud = window.supabase.createClient(
