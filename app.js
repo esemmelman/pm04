@@ -1355,32 +1355,17 @@ function gantt(projects, all, returnProjectId, prefix) {
 
 let selectedBookmark = "";
 
-function bookmarkList(preview) {
+function bookmarkList() {
   const links = Object.entries(workspace.bookmarks || {})
     .sort(([, a], [, b]) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const list = label(node("select", { size: 8 },
     ...links.map(([id, link]) => node("option", { value: id, title: link.address }, link.name))), "Saved links");
   list.value = selectedBookmark;
   const current = () => workspace.bookmarks?.[list.value];
-  const open = (id, reveal = true) => {
-    const link = workspace.bookmarks?.[id];
-    const url = httpUrl(link?.address);
-    if (!url) return;
-    const external = node("a", { href: url, target: "_blank", rel: "noopener noreferrer",
-      title: "Open in a new tab if this site blocks embedding" }, link.name + " ↗");
-    const close = button("Close", () => {
-      preview.replaceChildren();
-      delete preview.dataset.bookmark;
-      list.focus({ preventScroll: true });
-    }, "project-list-action");
-    const frame = node("iframe", { src: url, title: link.name, referrerPolicy: "no-referrer" });
-    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-    preview.dataset.bookmark = id;
-    preview.replaceChildren(node("div", { className: "actions" }, external, close), frame);
-    if (reveal) preview.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const open = () => {
+    const url = httpUrl(current()?.address);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
-  const previous = document.querySelector(".bookmark-preview")?.dataset.bookmark;
-  if (previous) open(previous, false);
   const name = node("input", { required: true, maxLength: 100 });
   const address = node("input", { required: true, inputMode: "url", placeholder: "https://example.com" });
   for (const input of [name, address]) input.oninput = () => input.setCustomValidity("");
@@ -1433,10 +1418,10 @@ function bookmarkList(preview) {
   };
   list.onchange();
   list.onclick = (event) => {
-    if (event.target.tagName === "OPTION" && event.detail <= 1) open(list.value);
+    if (event.target.tagName === "OPTION" && event.detail <= 1) open();
   };
   list.onkeydown = (event) => {
-    if (event.key === "Enter") { event.preventDefault(); open(list.value); }
+    if (event.key === "Enter") { event.preventDefault(); open(); }
   };
   return node("aside", { className: "project-list bookmarks", ariaLabel: "Saved links" },
     node("div", { className: "actions project-list-toolbar" }, add, change, remove),
@@ -1512,13 +1497,8 @@ function projectList(projects, prefix, selectedId, showList) {
     panel.append(list);
   }
   board.append(panel);
-  const center = node("div", { className: "board-center" });
-  if (!android && selected) center.append(projectCard(selectedId, selected[1], prefix));
-  const preview = node("section", { className: "bookmark-preview", ariaLabel: "Link preview" });
-  center.append(preview);
-  const bookmarks = bookmarkList(preview);
-  if (android) board.append(bookmarks, center);
-  else board.append(center, bookmarks);
+  if (!android && selected) board.append(projectCard(selectedId, selected[1], prefix));
+  board.append(bookmarkList());
   return board;
 }
 
