@@ -141,7 +141,7 @@ tr.overdue td:last-child { color: #a63327; }
   td { font-size: .875rem; }
 }
 input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); vertical-align: middle; cursor: pointer; }
-.date { position: relative; display: flex; align-items: center; justify-content: center; min-height: 18px; white-space: nowrap; }
+.date { position: relative; display: flex; align-items: center; justify-content: flex-start; min-height: 18px; white-space: nowrap; }
 .date input { position: absolute; inset: 0; opacity: 0; color: inherit; width: 100%; cursor: pointer; }
 .date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }
 .date:focus-within { outline: 2px solid #367d66; outline-offset: 2px; border-radius: 4px; }
