@@ -1412,18 +1412,19 @@ function bookmarkList() {
     render();
   });
   remove.classList.add("danger");
-  const launch = action("Open", open);
   list.onchange = () => {
     selectedBookmark = list.value;
-    change.disabled = remove.disabled = launch.disabled = !current();
+    change.disabled = remove.disabled = !current();
   };
   list.onchange();
-  list.ondblclick = open;
+  list.onclick = (event) => {
+    if (event.target.tagName === "OPTION" && event.detail <= 1) open();
+  };
   list.onkeydown = (event) => {
     if (event.key === "Enter") { event.preventDefault(); open(); }
   };
   return node("aside", { className: "project-list bookmarks", ariaLabel: "Saved links" },
-    node("div", { className: "actions project-list-toolbar" }, node("strong", {}, "Links"), add, change, remove, launch),
+    node("div", { className: "actions project-list-toolbar" }, add, change, remove),
     list, dialog);
 }
 

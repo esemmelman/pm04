@@ -42,7 +42,6 @@ main:has(.project-board) { width: 100%; }
 .bookmarks { grid-column: 3; justify-self: end; width: min(16rem, 100%); grid-template-columns: minmax(0, 1fr); }
 .bookmarks .project-list-toolbar { flex-wrap: wrap; }
 .bookmarks select { width: 100%; min-width: 0; }
-.bookmarks strong { font-size: .875rem; }
 .bookmark-editor label { margin-top: 12px; }
 .bookmark-editor input { display: block; width: 100%; margin-top: 4px; padding: 8px; font-weight: 400; border: 1px solid var(--line); border-radius: 7px; }
 .android-project-board .bookmarks { width: 100%; }
