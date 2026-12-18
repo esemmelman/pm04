@@ -499,6 +499,7 @@ function projectCard(id, project, prefix) {
     const href = "#" + prefix + "task/" + id + "/" + taskId;
     const link = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "task-link")
       : node("a", { href, className: "task-link", draggable: false }, task.name);
+    addDocumentFlag(link, task);
     const row = node("tr", {
       className: task.complete ? "done" : days < 0 ? "overdue" : "",
       draggable: !prefix && !touchLayout.matches,
@@ -603,6 +604,19 @@ function cleanNote(markup) {
   }
   copy(template.content, output);
   return output.innerHTML;
+}
+
+function addDocumentFlag(link, task) {
+  const hasText = (text) => /[^\s\u200B]/.test(text || "");
+  const hasContent = hasText(task.description) || Object.values(task.notes || {}).some((note) => {
+    if (typeof note === "string") return hasText(note);
+    if (!note?.html) return false;
+    const template = node("template", { innerHTML: cleanNote(note.html) });
+    return hasText(template.content.textContent);
+  });
+  if (!hasContent) return;
+  const title = "Task has a description or notes";
+  link.prepend(label(node("span", { role: "img", title }, "📄"), title), " ");
 }
 
 function noteField(id, value, path, caption) {
@@ -1307,6 +1321,7 @@ function gantt(projects, all, returnProjectId, prefix) {
     const href = "#" + prefix + "task/" + id + "/" + taskId;
     const name = touchLayout.matches ? button(task.name, () => { location.hash = href; }, "gantt-task-edit")
       : node("a", { href, draggable: false }, task.name);
+    addDocumentFlag(name, task);
     const taskLabel = node("div", { className: "gantt-task" },
       node("span", { className: "gantt-task-name", title: task.name + projectText }, name, projectText),
       node("span", { className: "gantt-days-left" }, " " + (taskDaysLeft(task) ?? "—")));
