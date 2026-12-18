@@ -616,7 +616,7 @@ function addDocumentFlag(link, task) {
   });
   if (!hasContent) return;
   const title = "Task has a description or notes";
-  link.prepend(label(node("span", { role: "img", title }, "📄"), title), " ");
+  link.append(" ", label(node("span", { role: "img", title }, "📄"), title));
 }
 
 function noteField(id, value, path, caption) {
