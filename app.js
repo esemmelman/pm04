@@ -128,7 +128,6 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
     if (key === "gmailPdf" && httpUrl(parent.address) !== value?.address) return;
     if (key === "address" && parent.gmailPdf?.address !== httpUrl(value || "")) delete parent.gmailPdf;
   }
-  if (key === "order" && value === null) delete parent.manualOrder;
   if (value === null) delete parent[key];
   else {
     const next = structuredClone(value);
@@ -246,13 +245,13 @@ function compareDueDates(a, b) {
 function orderedTasks(project) {
   const positions = new Map((project.order || []).map((id, index) => [id, index]));
   return Object.entries(project.tasks).sort(([idA, a], [idB, b]) =>
-    (!project.manualOrder && compareDueDates(a, b)) ||
+    compareDueDates(a, b) ||
     (positions.get(idA) ?? Infinity) - (positions.get(idB) ?? Infinity) || 0
   );
 }
 
 function canDrop(task, destination, taskId, anchor) {
-  return task && destination && taskId !== anchor && (!anchor || Object.hasOwn(destination.tasks, anchor));
+  return task && destination && taskId !== anchor && (!anchor || task.due === destination.tasks[anchor]?.due);
 }
 
 function moveTask(target, { from, taskId, to, anchor, after }) {
@@ -270,43 +269,45 @@ function moveTask(target, { from, taskId, to, anchor, after }) {
     if (source.order) source.order = source.order.filter((id) => id !== taskId);
   }
   destination.order = order;
-  destination.manualOrder = true;
 }
 
 function ganttTasks(target, projects, all) {
   const tasks = projects.flatMap(([id, project]) => orderedTasks(project).map(([taskId, task]) => ({
     id, taskId, task, key: id + "/" + taskId, projectName: project.title || "Untitled project", dueDay: Date.parse(task.due)
-  })));
-  if (!all) return tasks;
-  const queues = new Map();
+  }))).sort((a, b) => compareDueDates(a.task, b.task));
+  if (!all || !target.ganttOrder) return tasks;
+  const days = new Map();
   for (const row of tasks) {
-    if (!queues.has(row.id)) queues.set(row.id, []);
-    queues.get(row.id).push(row);
+    if (!days.has(row.task.due)) days.set(row.task.due, []);
+    days.get(row.task.due).push(row);
   }
-  const positions = new Map();
-  const manual = target.ganttOrder?.all;
-  // Older workspaces store a separate order for each due date.
-  for (const order of manual ? [manual] : Object.values(target.ganttOrder || {})) {
-    order.forEach((key, index) => positions.set(key, index));
-  }
-  // Sort project slots, keeping each project's own task order within them.
-  return tasks.sort((a, b) =>
-    (!manual && compareDueDates(a.task, b.task)) ||
-    (positions.get(a.key) ?? Infinity) - (positions.get(b.key) ?? Infinity) || 0
-  ).map((row) => queues.get(row.id).shift());
+  return Array.from(days).flatMap(([due, rows]) => {
+    const order = target.ganttOrder[due];
+    if (!order) return rows;
+    const positions = new Map(order.map((key, index) => [key, index]));
+    const byProject = new Map();
+    for (const row of rows) {
+      if (!byProject.has(row.id)) byProject.set(row.id, []);
+      byProject.get(row.id).push(row);
+    }
+    // The combined chart remembers project interleaving. Each project's own task order still applies.
+    return rows.sort((a, b) => (positions.get(a.key) ?? Infinity) - (positions.get(b.key) ?? Infinity) || 0)
+      .map((row) => byProject.get(row.id).shift());
+  });
 }
 
 function moveGanttTask(target, { from, taskId, to, anchor, after }) {
-  if (from === to && taskId === anchor) return;
-  const rows = ganttTasks(target, projectEntries(target), true);
-  const index = rows.findIndex((row) => row.id === from && row.taskId === taskId);
+  const due = target.projects[from]?.tasks[taskId]?.due;
+  if (!due || due !== target.projects[to]?.tasks[anchor]?.due || (from === to && taskId === anchor)) return;
+  const sameDay = ganttTasks(target, projectEntries(target), true).filter((row) => row.task.due === due);
+  const index = sameDay.findIndex((row) => row.id === from && row.taskId === taskId);
   if (index < 0) return;
-  const [moved] = rows.splice(index, 1);
-  const anchorIndex = rows.findIndex((row) => row.id === to && row.taskId === anchor);
+  const [moved] = sameDay.splice(index, 1);
+  const anchorIndex = sameDay.findIndex((row) => row.id === to && row.taskId === anchor);
   if (anchorIndex < 0) return;
-  rows.splice(anchorIndex + Number(after), 0, moved);
-  (target.ganttOrder ||= {}).all = rows.map((row) => row.key);
-  const projectRows = rows.filter((row) => row.id === from);
+  sameDay.splice(anchorIndex + Number(after), 0, moved);
+  (target.ganttOrder ||= {})[due] = sameDay.map((row) => row.key);
+  const projectRows = sameDay.filter((row) => row.id === from);
   const projectIndex = projectRows.indexOf(moved);
   const next = projectRows[projectIndex + 1];
   const neighbor = next || projectRows[projectIndex - 1];
@@ -473,9 +474,9 @@ function projectCard(id, project, prefix) {
     node("h2", {}, title),
     button("Gantt All", () => { location.hash = prefix + "gantt/all/" + id; }, "gantt-button"));
   const sort = button("Days Left", () => { edit([...path, "order"], null); render(); }, "sort-days");
-  sort.title = "Sort by due date";
+  sort.title = "Reset same-day order";
   const daysHeader = node("th", { scope: "col" }, sort);
-  daysHeader.setAttribute("aria-sort", project.manualOrder ? "none" : "ascending");
+  daysHeader.setAttribute("aria-sort", "ascending");
   const table = node("table", {}, node("thead", {},
     node("tr", {}, label(node("th", { scope: "col" }), "Complete"),
       node("th", { scope: "col" }, "Task"), node("th", { scope: "col" }, "Due Date"), daysHeader)
@@ -1085,7 +1086,7 @@ function enableGanttTaskDrag(timeline, rows, { all, axis, countdown }) {
     countdown.hide();
     const row = element?.closest(".gantt-task")?.closest(".gantt-row");
     const task = rows.get(row);
-    if (!task || row === source.row) return false;
+    if (!source.due || !task || row === source.row || task.due !== source.due) return false;
     const bounds = row.getBoundingClientRect();
     const after = y >= bounds.top + bounds.height / 2;
     row.dataset.ganttDrop = after ? "after" : "before";
