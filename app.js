@@ -1355,6 +1355,37 @@ function gantt(projects, all, returnProjectId, prefix) {
 
 let selectedBookmark = "";
 
+async function openBookmark(url) {
+  let target;
+  if (window.screen.isExtended && window.getScreenDetails) {
+    try {
+      const { screens, currentScreen } = await window.getScreenDetails();
+      target = screens.find((screen) => screen !== currentScreen && !screen.isPrimary)
+        || screens.find((screen) => screen !== currentScreen);
+    } catch {
+      // Screen access is optional. Keep the normal tab behavior when denied.
+    }
+  }
+  const features = target
+    ? ["popup", "left=" + target.availLeft, "top=" + target.availTop,
+      "width=" + target.availWidth, "height=" + target.availHeight]
+    : [];
+  const launch = () => window.open(url, "_blank", ["noopener", "noreferrer", ...features].join(","));
+  // A long permission prompt can outlast the browser's click activation.
+  if (navigator.userActivation?.isActive === false && window.screen.isExtended) {
+    const dialog = node("dialog", {}, node("p", {}, "Continue to " + new URL(url).hostname + "?"),
+      node("div", { className: "actions" }, button("Continue", () => {
+        dialog.close();
+        launch();
+      }, "primary"), button("Cancel", () => dialog.close())));
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+    return;
+  }
+  launch();
+}
+
 function bookmarkList() {
   const links = Object.entries(workspace.bookmarks || {})
     .sort(([, a], [, b]) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
@@ -1364,7 +1395,7 @@ function bookmarkList() {
   const current = () => workspace.bookmarks?.[list.value];
   const open = () => {
     const url = httpUrl(current()?.address);
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
+    if (url) openBookmark(url);
   };
   const name = node("input", { required: true, maxLength: 100 });
   const address = node("input", { required: true, inputMode: "url", placeholder: "https://example.com" });
