@@ -25,7 +25,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .secondary { background: #fff; color: #25463a; border-color: var(--line); }
 .secondary:hover { background: #e9f1ea; }
 main:has(.project-board) { width: 100%; }
-.project-board { display: grid; grid-template-columns: minmax(max-content, 1fr) max-content minmax(0, 1fr); align-items: start; gap: 16px; padding: 12px 0 4px; overflow-x: auto; }
+.project-board { display: grid; grid-template-columns: minmax(max-content, 1fr) max-content minmax(13rem, 1fr); align-items: start; gap: 16px; padding: 12px 0 4px; overflow-x: auto; }
 .project-list { display: grid; gap: 8px; min-width: 10rem; justify-self: start; }
 .project-list select {
   justify-self: start;
@@ -39,6 +39,14 @@ main:has(.project-board) { width: 100%; }
   font-weight: 700;
 }
 .project-list option { font-weight: inherit; }
+.bookmarks { grid-column: 3; justify-self: end; width: min(16rem, 100%); grid-template-columns: minmax(0, 1fr); }
+.bookmarks .project-list-toolbar { flex-wrap: wrap; }
+.bookmarks select { width: 100%; min-width: 0; }
+.bookmarks strong { font-size: .875rem; }
+.bookmark-editor label { margin-top: 12px; }
+.bookmark-editor input { display: block; width: 100%; margin-top: 4px; padding: 8px; font-weight: 400; border: 1px solid var(--line); border-radius: 7px; }
+.android-project-board .bookmarks { width: 100%; }
+.android-project-board .bookmarks select { height: 12rem; }
 .android-project-board { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .android-project-board .project { margin-inline: auto; }
 .android-project-back { align-self: flex-start; }

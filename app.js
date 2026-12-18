@@ -106,6 +106,7 @@ function apply(target, { path, value, move, projectMove, ganttMove }) {
     if (typeof urls?.[id] === "string") urls[id] = { address: urls[id], name: "" };
   }
   const [root, projectId, field] = path;
+  if (root === "bookmarks") target.bookmarks ||= {};
   if (root === "projects" && target.deletedProjects?.includes(projectId)) return;
   if (root === "projects" && path.length === 2 && value === null) {
     delete target.projects[projectId];
@@ -1352,6 +1353,80 @@ function gantt(projects, all, returnProjectId, prefix) {
   };
 }
 
+let selectedBookmark = "";
+
+function bookmarkList() {
+  const links = Object.entries(workspace.bookmarks || {})
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const list = label(node("select", { size: 8 },
+    ...links.map(([id, link]) => node("option", { value: id, title: link.address }, link.name))), "Saved links");
+  list.value = selectedBookmark;
+  const current = () => workspace.bookmarks?.[list.value];
+  const open = () => {
+    const url = httpUrl(current()?.address);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  };
+  const name = node("input", { required: true, maxLength: 100 });
+  const address = node("input", { required: true, inputMode: "url", placeholder: "https://example.com" });
+  for (const input of [name, address]) input.oninput = () => input.setCustomValidity("");
+  const heading = node("h2", { id: "bookmark-heading" });
+  let editingId;
+  const dialog = node("dialog", { className: "bookmark-editor" }, node("form", {
+    onsubmit(event) {
+      event.preventDefault();
+      const title = name.value.trim();
+      const raw = address.value.trim();
+      const url = httpUrl(/^[a-z][\w+.-]*:/i.test(raw) ? raw : "https://" + raw);
+      if (!title || !url) {
+        const input = !title ? name : address;
+        input.setCustomValidity(!title ? "Enter a friendly name." : "Enter an HTTP or HTTPS URL.");
+        input.reportValidity();
+        return;
+      }
+      selectedBookmark = editingId || crypto.randomUUID();
+      edit(["bookmarks", selectedBookmark], { name: title, address: url });
+      dialog.close();
+      render();
+    }
+  }, heading, node("label", {}, "Friendly name", name), node("label", {}, "URL", address),
+  node("div", { className: "actions" }, node("button", { type: "submit" }, "Save"),
+    button("Cancel", () => dialog.close()))));
+  dialog.setAttribute("aria-labelledby", heading.id);
+  function showEditor(id) {
+    editingId = id;
+    const link = workspace.bookmarks?.[id];
+    heading.textContent = link ? "Edit link" : "Add link";
+    name.value = link?.name || "";
+    address.value = link?.address || "";
+    for (const input of [name, address]) input.setCustomValidity("");
+    dialog.showModal();
+    name.focus();
+  }
+  const action = (text, handler) => label(button(text, handler, "project-list-action"), text + " link");
+  const add = action("Add", () => showEditor());
+  const change = action("Edit", () => showEditor(list.value));
+  const remove = action("Delete", () => {
+    if (!current() || !confirm('Delete link "' + current().name + '"?')) return;
+    edit(["bookmarks", list.value], null);
+    selectedBookmark = "";
+    render();
+  });
+  remove.classList.add("danger");
+  const launch = action("Open", open);
+  list.onchange = () => {
+    selectedBookmark = list.value;
+    change.disabled = remove.disabled = launch.disabled = !current();
+  };
+  list.onchange();
+  list.ondblclick = open;
+  list.onkeydown = (event) => {
+    if (event.key === "Enter") { event.preventDefault(); open(); }
+  };
+  return node("aside", { className: "project-list bookmarks", ariaLabel: "Saved links" },
+    node("div", { className: "actions project-list-toolbar" }, node("strong", {}, "Links"), add, change, remove, launch),
+    list, dialog);
+}
+
 function projectList(projects, prefix, selectedId, showList) {
   const nameOf = (project) => project.title.trim() || "Untitled project";
   const sorted = projects.filter(([, project]) => !isBlankProject(project))
@@ -1422,6 +1497,7 @@ function projectList(projects, prefix, selectedId, showList) {
   }
   board.append(panel);
   if (!android && selected) board.append(projectCard(selectedId, selected[1], prefix));
+  board.append(bookmarkList());
   return board;
 }
 
@@ -1486,7 +1562,7 @@ function showSyncControls() {
 
 function editingView(element) {
   const view = $("view");
-  return Boolean(view.querySelector(".url-entry .entry-fields:not([hidden])") ||
+  return Boolean(view.querySelector(".url-entry .entry-fields:not([hidden]), .bookmark-editor[open]") ||
     (view.contains(element) && (element.matches("input, textarea") || element.closest(".note-panel"))));
 }
 
