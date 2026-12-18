@@ -449,11 +449,18 @@ function calendarInput(value, caption, onChange, onKeydown, onInput) {
   }), caption);
 }
 
+const monthDayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const weekdayFormat = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+
+function formattedDate(date) {
+  return monthDayFormat.format(date) + " - " + weekdayFormat.format(date);
+}
+
 function dateCell(value, caption, onChange, onKeydown) {
   const display = node("span");
   const updateDisplay = () => {
     display.textContent = date.value
-      ? new Date(date.value + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
+      ? formattedDate(date.valueAsNumber)
       : "Set date";
   };
   const date = calendarInput(value, caption, onChange, onKeydown, updateDisplay);
@@ -1225,12 +1232,7 @@ function gantt(projects, all, returnProjectId, prefix) {
     }
   };
   const scheduledDays = (last - first) / day + 1;
-  const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
-  const formattedDate = (date) => {
-    const parts = dateFormat.formatToParts(date);
-    return ["month", "day", "weekday"].map((type) => parts.find((part) => part.type === type).value).join(" ");
-  };
   const ticks = node("div", { className: "gantt-ticks" });
   const timeline = node("div", { className: "gantt-timeline" },
     node("div", { className: "gantt-row gantt-header" }, node("span", {}, "Task"), ticks));
